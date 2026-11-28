@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-labelledby="t d">
+  <title id="t">WHOIS: network diagnostics and discovery console</title>
+  <desc id="d">One target fans out to RDAP/WHOIS, DNS, TLS, HTTP, Certificate Transparency, GeoIP and port scan modules, and each result is streamed to the browser over WebSocket as soon as it finishes.</desc>
+  <defs>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="2" fill="#24e98f" opacity="0.025"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="440" rx="24" fill="#050806"/>
+  <rect width="1200" height="440" rx="24" fill="url(#scan)"/>
+  <rect x="1" y="1" width="1198" height="438" rx="23" fill="none" stroke="#183223" stroke-width="2"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'JetBrains Mono', monospace">
+    <text x="64" y="128" font-size="84" font-weight="700" fill="#5cffad" letter-spacing="6">WHOIS</text>
+    <rect x="68" y="150" width="56" height="6" fill="#24e98f"/>
+    <text x="64" y="212" font-size="28" fill="#9acbab">Network diagnostics</text>
+    <text x="64" y="250" font-size="28" fill="#9acbab">&amp; discovery console</text>
+    <text x="64" y="318" font-size="20" fill="#7da78d">One target in. Every signal back,</text>
+    <text x="64" y="346" font-size="20" fill="#7da78d">live, as each module completes.</text>
+    <text x="64" y="398" font-size="18" fill="#688674">self-hosted · Go · Redis · no browser CDNs</text>
+
+    <rect x="560" y="48" width="592" height="344" rx="16" fill="#07110b" stroke="#386c4e" stroke-width="2"/>
+    <circle cx="590" cy="76" r="6" fill="#ff5566"/>
+    <circle cx="612" cy="76" r="6" fill="#ffb454"/>
+    <circle cx="634" cy="76" r="6" fill="#24e98f"/>
+    <line x1="560" y1="98" x2="1152" y2="98" stroke="#183223" stroke-width="2"/>
+
+    <text x="588" y="136" font-size="22" fill="#5cffad">$ target example.com</text>
+    <text x="588" y="168" font-size="18" fill="#688674">normalize → classify → fan out</text>
+
+    <g font-size="20">
+      <text x="588" y="210" fill="#24e98f">●</text><text x="614" y="210" fill="#9acbab">RDAP / WHOIS</text>
+      <text x="870" y="210" fill="#24e98f">●</text><text x="896" y="210" fill="#9acbab">DNS + history</text>
+      <text x="588" y="246" fill="#24e98f">●</text><text x="614" y="246" fill="#9acbab">TLS chain, OCSP</text>
+      <text x="870" y="246" fill="#24e98f">●</text><text x="896" y="246" fill="#9acbab">HTTP headers</text>
+      <text x="588" y="282" fill="#ffb454">●</text><text x="614" y="282" fill="#9acbab">CT subdomains</text>
+      <text x="870" y="282" fill="#24e98f">●</text><text x="896" y="282" fill="#9acbab">GeoIP</text>
+      <text x="588" y="318" fill="#ffb454">●</text><text x="614" y="318" fill="#9acbab">Port scan</text>
+      <text x="870" y="318" fill="#24e98f">●</text><text x="896" y="318" fill="#9acbab">Subnet calc</text>
+    </g>
+    <text x="588" y="362" font-size="18" fill="#688674">⇢ streamed over WebSocket</text>
+    <rect x="852" y="347" width="12" height="20" fill="#5cffad"/>
+  </g>
+</svg>
