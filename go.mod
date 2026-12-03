@@ -3,11 +3,11 @@ module whois
 go 1.27.4
 
 require (
-	github.com/alicebob/miniredis/v2 v2.40.0
-	github.com/gorilla/websocket v1.5.3
+	github.com/alicebob/miniredis/v2 v2.41.0
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/hexops/gotextdiff v1.0.3
 	github.com/joho/godotenv v1.5.1
-	github.com/labstack/echo/v5 v5.4.5
+	github.com/labstack/echo/v5 v5.4.7
 	github.com/likexian/whois v1.15.7
 	github.com/likexian/whois-parser v1.24.21
 	github.com/miekg/dns v1.1.73
