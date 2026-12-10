@@ -86,6 +86,13 @@ func validateSessionToken(token, secretKey string) bool {
 	return subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expectedSignature)) == 1
 }
 
+// constantTimeEqual compares fixed-size digests, so neither the comparison
+// time nor an early exit reveals the length of the configured credential.
+func constantTimeEqual(supplied, expected string) bool {
+	suppliedDigest, expectedDigest := sha256.Sum256([]byte(supplied)), sha256.Sum256([]byte(expected))
+	return subtle.ConstantTimeCompare(suppliedDigest[:], expectedDigest[:]) == 1
+}
+
 type Handler struct {
 	Storage     *storage.Storage
 	DNS         *service.DNSService
@@ -816,7 +823,13 @@ func (h *Handler) Scan(c *echo.Context) error {
 }
 
 func (h *Handler) MacLookup(c *echo.Context) error {
-	mac := c.FormValue("mac")
+	// Validate before touching Redis: the raw form value must never become a
+	// cache key, and the canonical form makes every spelling share one entry.
+	hardwareAddr, err := net.ParseMAC(strings.TrimSpace(c.FormValue("mac")))
+	if err != nil {
+		return c.HTML(http.StatusOK, "<div class='alert-err'>Error: invalid mac address format</div>")
+	}
+	mac := hardwareAddr.String()
 	ctx := c.Request().Context()
 	cacheKey := "mac:" + mac
 
@@ -829,7 +842,10 @@ func (h *Handler) MacLookup(c *echo.Context) error {
 
 	vendor, err := service.LookupMacVendor(ctx, mac)
 	if err != nil {
-		return c.HTML(http.StatusOK, fmt.Sprintf("<div class='alert-err'>Error: %v</div>", html.EscapeString(err.Error())))
+		// Lookup failures here are server-side (missing or unreadable database);
+		// keep file paths and OS errors in the log only.
+		utils.Log.Warn("MAC vendor lookup failed", utils.Field("error", err.Error()))
+		return c.HTML(http.StatusOK, "<div class='alert-err'>Error: MAC vendor database unavailable</div>")
 	}
 
 	_ = h.Storage.SetCache(ctx, cacheKey, vendor, 24*time.Hour)
@@ -876,8 +892,7 @@ func (h *Handler) Login(c *echo.Context) error {
 		envPass := os.Getenv("CONFIG_PASS")
 
 		if user != "" && envUser != "" && pass != "" && envPass != "" &&
-			subtle.ConstantTimeCompare([]byte(user), []byte(envUser)) == 1 &&
-			subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
+			constantTimeEqual(user, envUser) && constantTimeEqual(pass, envPass) {
 			token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
 			if err != nil {
 				utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))

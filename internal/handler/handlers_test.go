@@ -1255,7 +1255,7 @@ func TestHandlers(t *testing.T) {
 
 	t.Run("MacLookup Cache Hit", func(t *testing.T) {
 		ctx := context.Background()
-		mac := "00:AA:BB:CC:DD:EE"
+		mac := "00:aa:bb:cc:dd:ee" // canonical net.HardwareAddr form used as the cache key
 		_ = store.SetCache(ctx, "mac:"+mac, "Cached Vendor", time.Hour)
 		req := httptest.NewRequest(http.MethodPost, "/mac_lookup?mac="+mac, nil)
 		rec := httptest.NewRecorder()
@@ -1442,5 +1442,29 @@ func TestScanWaitsForScanSlot(t *testing.T) {
 	}
 	if rec.Body.Len() != 0 {
 		t.Fatalf("Scan rendered a result without acquiring a scan slot: %q", rec.Body.String())
+	}
+}
+
+func TestMacLookupRejectsInvalidInputBeforeRedis(t *testing.T) {
+	e := echo.New()
+	// A nil Redis client panics on use, proving invalid input never reaches it.
+	h := &Handler{Storage: &storage.Storage{}, AppConfig: &config.Config{}}
+	for _, mac := range []string{"", "not-a-mac", strings.Repeat("a", 4096), "<script>alert(1)</script>"} {
+		form := url.Values{"mac": {mac}}
+		req := httptest.NewRequest(http.MethodPost, "/mac_lookup", strings.NewReader(form.Encode()))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
+		rec := httptest.NewRecorder()
+		if err := h.MacLookup(e.NewContext(req, rec)); err != nil {
+			t.Fatalf("MacLookup(%q) returned error: %v", mac, err)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, "invalid mac address format") || strings.Contains(body, "<script>") {
+			t.Fatalf("MacLookup(%q) body = %q", mac, body)
+		}
+	}
+}
+
+func TestConstantTimeEqual(t *testing.T) {
+	if !constantTimeEqual("secret", "secret") || constantTimeEqual("secret", "secret2") || constantTimeEqual("", "secret") {
+		t.Fatal("constantTimeEqual returned the wrong result")
 	}
 }

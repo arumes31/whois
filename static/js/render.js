@@ -48,6 +48,9 @@ function preLines(lines, extraClass = '') {
 }
 
 function queryButton(target, label = 'QUERY') {
+  // Remote names (PTR, CT, subdomains) feed the target queue, which splits on
+  // commas and newlines; one click must never queue several hidden targets.
+  if (/[\s,]/.test(String(target))) return '';
   const action = label === 'CALCULATE' ? 'Calculate subnet' : 'Run diagnostics for';
   return `<button type="button" class="inline-action" data-query-target="${escapeHTML(target)}" aria-label="${action} ${escapeHTML(target)}">${label}</button>`;
 }
