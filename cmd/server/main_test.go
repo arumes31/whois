@@ -471,7 +471,10 @@ func TestNewServerProductionWithoutCORSOrigins(t *testing.T) {
 	t.Setenv("AUTO_UPDATE_DATABASES", "false")
 	t.Chdir("../..")
 
-	utils.InitLogger()
+	// Reassigning the global logger would race with servers left by earlier tests.
+	if utils.Log == nil {
+		utils.InitLogger()
+	}
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		t.Fatalf("load config: %v", err)
