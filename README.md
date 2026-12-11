@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/readme-hero.svg" width="100%" alt="WHOIS: a network diagnostics and discovery console. One target fans out to RDAP/WHOIS, DNS, TLS, HTTP, Certificate Transparency, GeoIP, port scan and subnet modules, streamed live over WebSocket.">
+  <img src=".github/assets/readme-hero.svg?v=2" width="100%" alt="WHOIS: a network diagnostics and discovery console. One target fans out to RDAP/WHOIS, DNS, TLS, HTTP, Certificate Transparency, GeoIP, port scan and subnet modules, streamed live over WebSocket.">
 </p>
 
 <p align="center">
@@ -13,50 +13,29 @@
 </p>
 
 <p align="center">
-  <a href="#-quick-start">Quick start</a> ·
-  <a href="#-what-it-does">What it does</a> ·
-  <a href="#%EF%B8%8F-how-it-works">How it works</a> ·
-  <a href="#%EF%B8%8F-configuration">Configuration</a> ·
-  <a href="#-operations">Operations</a> ·
-  <a href="#-development">Development</a>
+  <a href="#-getting-started">Getting started</a> ·
+  <a href="#-key-features">Features</a> ·
+  <a href="#%EF%B8%8F-project-architecture">Architecture</a> ·
+  <a href="#-security">Security</a> ·
+  <a href="#-development-workflow">Workflow</a> ·
+  <a href="#-testing">Testing</a>
 </p>
 
-**WHOIS** is a self-hosted network diagnostic dashboard. Paste a domain, URL, IP or CIDR and it runs WHOIS/RDAP, DNS, HTTP/TLS inspection, GeoIP, Certificate Transparency discovery and port scanning in parallel, then streams each result to the browser as soon as it finishes. A Go service handles the work, Redis keeps the state, and every UI asset is served locally.
+## WHOIS: network diagnostics console
 
-## 🚀 Quick start
+**WHOIS** is a self-hosted network diagnostic dashboard. Paste a domain, URL, IP or CIDR and it runs WHOIS/RDAP, DNS, HTTP/TLS inspection, GeoIP, Certificate Transparency discovery and port scanning in parallel, then streams each result to the browser as soon as it finishes. A Go service does the work, Redis keeps the state, and every UI asset is served locally.
 
-Compose refuses to start until you set the administrator credentials and the session-signing key.
+## 🧱 Technology stack
 
-```bash
-cp .env.example .env
-openssl rand -hex 32  # use this output for SECRET_KEY
-openssl rand -hex 24  # use this output for CONFIG_PASS
-# Edit .env and set CONFIG_USER, CONFIG_PASS, and SECRET_KEY.
+| Layer | Technologies |
+|---|---|
+| **Backend** | Go 1.27.5, Echo v5.4.7, gorilla/websocket, Zap logging, robfig/cron |
+| **Diagnostics** | miekg/dns (DoH, UDP, TCP), openrdap + likexian/whois, `crypto/tls` + OCSP, GeoIP2 reader 2.5.0, ICMP ping and traceroute |
+| **Frontend** | Vanilla ES modules, custom phosphor design system, Chart.js 4.5.1 (vendored), locally hosted fonts |
+| **Storage** | Redis 8.10.2 (go-redis v9): bounded DNS history, caches, login throttling, revocable admin sessions |
+| **Tooling** | Docker (Alpine 3.24.4), GitHub Actions, golangci-lint v2, govulncheck, Node 26 for the asset build |
 
-docker compose config
-docker compose up -d --build
-```
-
-Open **http://localhost:14400**. To run the published image instead of building it, see [Run the published GHCR image](#run-the-published-ghcr-image).
-
-## 🔍 What it does
-
-| | Capability | Details |
-|---|---|---|
-| 🔍 | **Multi-vector lookup** | WHOIS/RDAP, DNS (A, AAAA, MX, NS, TXT, SPF, DMARC), and local GeoIP location data when a database is installed. |
-| 🌐 | **Subdomain discovery** | Certificate Transparency logs (Certspotter primary, crt.sh fallback), streamed incrementally. |
-| 🛡️ | **Port scanner** | Open-port detection and service banner grabbing, with optional login enforcement. |
-| 🧭 | **Provider-free target intelligence** | Normalizes pasted URLs, detects domains/IPv4/IPv6/CIDRs, classifies private, reserved, documentation, CGNAT and bogon ranges, and performs reverse DNS locally. |
-| 🔐 | **TLS & HTTP posture** | Certificate chains, SANs, fingerprints, supported TLS versions, OCSP stapling, redirects, timings, cookies, CORS, security headers and well-known policy files. |
-| 🧮 | **Subnet calculator** | Exact IPv4 and IPv6 network math computed on the server, with no DNS or provider queries. |
-| 📡 | **Live WebSocket streaming** | Each diagnostic result and discovery event is pushed as soon as it completes. |
-| 📈 | **Automated monitoring** | Periodic DNS health checks with change detection and unified diff history. |
-| 📦 | **Locally hosted UI** | CSS, JavaScript and fonts are served by the application. No browser-side CDNs. |
-
-> [!NOTE]
-> The UI being local does not make the application offline. Diagnostics still contact the target and the configured DNS, WHOIS/RDAP, CT, GeoIP and database sources. See [Diagnostic behavior](#diagnostic-behavior) for running in a more isolated way.
-
-## 🏗️ How it works
+## 🏗️ Project architecture
 
 ```mermaid
 graph TD
@@ -74,18 +53,11 @@ graph TD
     Scheduler[Cron Scheduler] -->|Periodic Tasks| Svc
 ```
 
-- **Echo framework** handles routing and middleware.
-- **No frontend framework.** The console is plain ES modules (no Bootstrap, HTMX or client framework) with a custom phosphor-terminal design system and locally hosted JetBrains Mono and Inter fonts.
-- **Concurrency.** Diagnostics run in parallel goroutines, each bound to a `context.Context` so it stops when the request ends, with separate limits on concurrent targets and concurrent services.
-- **DNS over HTTPS.** Encrypted DNS queries are load-balanced across Cloudflare, Google and Quad9, with failover and short cooldowns for resolvers that fail.
 
-| Layer | Technologies |
-|---|---|
-| **Backend** | Go 1.27.4+, Echo v5, Zap logging |
-| **Frontend** | Vanilla ES modules, custom phosphor design system, Chart.js (vendored) |
-| **Storage** | Redis with bounded DNS history, dashboard counters and revocable administrator sessions |
-| **Networking** | DoH (DNS-over-HTTPS), RDAP, ICMP, TCP |
-| **DevOps** | Docker, GitHub Actions, golangci-lint |
+- **One process, two stores.** A single Go binary serves the UI, the HTTP API and the `/ws` stream. Redis holds everything that must survive a restart.
+- **Fan-out with limits.** Each target runs its modules in parallel goroutines bound to the request `context.Context`, under separate ceilings for concurrent targets, services and port-scan workers.
+- **Validated egress.** Every connection to a user-supplied target (and to WHOIS/RDAP referral servers) resolves the host once, checks each address against the private/loopback/link-local/reserved policy, then dials that pinned address, so redirects and DNS rebinding cannot reach an internal network. Requests to the fixed CT, DoH, MaxMind and OUI endpoints use ordinary HTTPS clients.
+- **DNS over HTTPS.** Queries are load-balanced across Cloudflare, Google and Quad9, with failover and short cooldowns for resolvers that fail.
 
 <a id="diagnostic-behavior"></a>
 <details>
@@ -105,15 +77,33 @@ Target classification, TLS/HTTP inspection, DNS failover and port scanning are p
 
 **GeoIP, TLS and HTTP.** GeoIP results identify the actual resolved IP and distinguish missing coordinates from valid zero coordinates. TLS results include DNS and IP certificate identities and separate reported OCSP status, signer authorization and response freshness. HTTP checks evaluate effective script policies and enforced CSP framing protection.
 
-**Lookup databases and isolation.** Automatic GeoIP/OUI downloads and periodic updates are enabled by default. Set `AUTO_UPDATE_DATABASES=false` for offline startup and pre-populate the persistent lookup-data volume. An existing explicit `false` remains effective after upgrading. MaxMind downloads require both account variables and use HTTP Basic Authentication exclusively against MaxMind's HTTPS download endpoint; credentials are never placed in a URL or forwarded across redirects. There is no unauthenticated third-party GeoIP mirror fallback. For a more isolated deployment, also disable unneeded external-source feature flags and point DNS settings at internal resolvers.
+**Lookup databases and isolation.** Automatic GeoIP/OUI downloads and periodic updates are enabled by default. Set `AUTO_UPDATE_DATABASES=false` for offline startup and pre-populate the persistent lookup-data volume. An existing explicit `false` remains effective after upgrading. MaxMind downloads require both account variables and use HTTP Basic Authentication exclusively against MaxMind's HTTPS download endpoint; credentials are never placed in a URL or forwarded across redirects. There is no unauthenticated third-party GeoIP mirror fallback. For a more isolated deployment, also disable unneeded external-source feature flags and point DNS settings at internal resolvers. Target resolution and reverse DNS use the system resolver of the host or container, not `DNS_SERVERS`, so configure that resolver as well.
 
 </details>
 
-## ⚙️ Configuration
+## 🚀 Getting started
+
+**Prerequisites:** Docker with Compose v2. (Go 1.27.5 and Node 26 only if you build outside Docker.)
+
+Compose refuses to start until you set the administrator credentials and the session-signing key.
+
+```bash
+cp .env.example .env
+openssl rand -hex 32  # use this output for SECRET_KEY
+openssl rand -hex 24  # use this output for CONFIG_PASS
+# Edit .env and set CONFIG_USER, CONFIG_PASS, and SECRET_KEY.
+
+docker compose config
+docker compose up -d --build
+```
+
+Open **http://localhost:14400**. To run the published image instead of building it, see [Run the published GHCR image](#run-the-published-ghcr-image).
+
+### Configuration
 
 All settings are environment variables, set in `.env` for Compose. Only `SECRET_KEY`, `CONFIG_USER` and `CONFIG_PASS` are required.
 
-<details open>
+<details>
 <summary><b>🛡️ Core & security</b></summary>
 
 | Variable | Description | Default |
@@ -127,7 +117,7 @@ All settings are environment variables, set in `.env` for Compose. Only `SECRET_
 | `MAX_WS_CONNECTIONS_PER_IP` | Per-client WebSocket connection ceiling; must not exceed the global ceiling | `8` |
 | `CONFIG_USER` | Administrator username; must be changed in production | `admin` outside Compose |
 | `CONFIG_PASS` | Administrator passcode; minimum 12 characters in production | `admin` outside Compose |
-| `ENVIRONMENT` | Runtime environment; Compose defaults to restrictive `production` behavior | `production` in Compose |
+| `ENVIRONMENT` | Runtime environment; Compose defaults to restrictive `production` behavior | `production` in Compose and the container image; `development` for a bare binary |
 | `SESSION_COOKIE_SECURE` | Send administrator cookies only over HTTPS; local HTTP Compose explicitly sets this false | `true` in production outside Compose |
 | `ALLOW_DEV_CORS` | Force-allow wildcard CORS even in non-development environment | `false` |
 | `CORS_ORIGINS` | Comma-separated cross-origin clients; same-origin use needs no entry | Empty |
@@ -192,9 +182,14 @@ All settings are environment variables, set in `.env` for Compose. Only `SECRET_
 
 </details>
 
-## 🧰 Operations
+### Operations
 
-### Deployment defaults
+<details>
+<summary><b>Deployment, GHCR image, health checks and reverse proxy</b></summary>
+
+<br>
+
+#### Deployment defaults
 
 Compose binds port 14400 to `127.0.0.1` by default and runs both services with read-only root filesystems, bounded process counts, and writable named volumes only for application data. Set `WHOIS_BIND_ADDRESS` only when remote access is intentional.
 
@@ -203,7 +198,7 @@ Compose binds port 14400 to `127.0.0.1` by default and runs both services with r
 
 Configuration login attempts are limited to a burst of 5 per client IP (refilling at 5 per minute), and a client is refused for 15 minutes after 10 failed logins. Failed attempts are logged with the client IP. Administrator sessions use signed cookies plus expiring Redis allowlist records. Logout deletes the server-side record, so a copied cookie cannot be replayed afterward. Configuration login and protected configuration routes fail closed with HTTP 503 when Redis is unavailable. Upgrading from a version with stateless sessions requires administrators to sign in again.
 
-### Run the published GHCR image
+#### Run the published GHCR image
 
 The local and GHCR definitions both inherit their hardened runtime contract from `docker-compose.common.yml`. The GHCR leaf never inherits the local `build` rule, so the rendered published-image configuration is image-only while retaining identical Redis, security, feature, and concurrency settings.
 
@@ -217,7 +212,7 @@ docker compose -f docker-compose.ghcr.yml up -d --no-build
 
 Published `latest`, release, and commit-SHA tags are assembled only after the full reusable Go CI gate and both architecture builds pass. Each architecture is pushed without a staging tag, verified and scanned by immutable digest, then the final manifest is checked for the exact `linux/amd64` and `linux/arm64` digests. The verifier also requires an SPDX SBOM and SLSA provenance attestation that explicitly references each platform digest.
 
-### Health checks, logs and data
+#### Health checks, logs and data
 
 `GET /livez` reports process liveness and is used by Docker. `GET /readyz` is dependency-aware: it returns HTTP 200 when Redis is connected and HTTP 503 when Redis is unavailable. `GET /health` remains a backward-compatible readiness alias.
 
@@ -233,7 +228,7 @@ docker compose logs -f web redis
 
 Redis is bounded to 192 MiB with `allkeys-lru` eviction by default, below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
 
-### Reverse proxy (Nginx)
+#### Reverse proxy (Nginx)
 
 Behind Nginx, you **must** forward the WebSocket headers:
 
@@ -253,41 +248,82 @@ location / {
 
 Leave `TRUST_PROXY=false` when port 14400 is reachable directly. Enable it only when clients cannot bypass the reverse proxy, and set `TRUSTED_PROXIES` to that proxy's exact IP/CIDR ranges. Forwarded client-IP headers affect access controls such as `/metrics`. Set `ALLOWED_DOMAIN` to the public hostname and keep `WS_SKIP_ORIGIN_CHECK=false`.
 
-## 🔄 Development
+</details>
+
+## 📁 Project structure
+
+```text
+cmd/server/         entry point: routes, middleware, security headers, shutdown
+internal/config/    environment parsing and production safety checks
+internal/handler/   HTTP and WebSocket handlers, sessions, login throttling
+internal/service/   diagnostics: DNS, WHOIS/RDAP, TLS, HTTP, CT, GeoIP, scanner, monitor
+internal/storage/   Redis access: history, caches, sessions, counters
+internal/utils/     target normalization, IP policy, validated dialing, logging
+internal/model/     shared result types
+templates/          server-rendered HTML (html/template, auto-escaped)
+static/             CSS, ES modules, fonts and the vendored Chart.js bundle
+scripts/            asset build, asset contract checks and frontend tests
+.github/workflows/  CI, image publishing, CodeQL, secret and dependency scans
+```
+
+## ✨ Key features
+
+| | Capability | Details |
+|---|---|---|
+| 🔍 | **Multi-vector lookup** | WHOIS/RDAP, DNS (A, AAAA, MX, NS, TXT, SPF, DMARC), and local GeoIP location data when a database is installed. |
+| 🌐 | **Subdomain discovery** | Certificate Transparency logs (Certspotter primary, crt.sh fallback), streamed incrementally. |
+| 🛡️ | **Port scanner** | Open-port detection and service banner grabbing, with optional login enforcement. |
+| 🧭 | **Provider-free target intelligence** | Normalizes pasted URLs, detects domains/IPv4/IPv6/CIDRs, classifies private, reserved, documentation, CGNAT and bogon ranges, and performs reverse DNS locally. |
+| 🔐 | **TLS & HTTP posture** | Certificate chains, SANs, fingerprints, supported TLS versions, OCSP stapling, redirects, timings, cookies, CORS, security headers and well-known policy files. |
+| 🧮 | **Subnet calculator** | Exact IPv4 and IPv6 network math computed on the server, with no DNS or provider queries. |
+| 📡 | **Live WebSocket streaming** | Each diagnostic result and discovery event is pushed as soon as it completes. |
+| 📈 | **Automated monitoring** | Periodic DNS health checks with change detection and unified diff history. |
+| 📦 | **Locally hosted UI** | CSS, JavaScript and fonts are served by the application. No browser-side CDNs. |
+
+> [!NOTE]
+> The UI being local does not make the application offline. Diagnostics still contact the target and the configured DNS, WHOIS/RDAP, CT, GeoIP and database sources. See [Diagnostic behavior](#diagnostic-behavior) for running in a more isolated way.
+
+> [!NOTE]
+> The UI being local does not make the application offline. Diagnostics still contact the target and the configured DNS, WHOIS/RDAP, CT, GeoIP and database sources. See [Diagnostic behavior](#diagnostic-behavior) for running in a more isolated way.
+
+## 🔒 Security
+
+The application takes untrusted targets and reaches out to them, so the controls below are part of the design, not add-ons.
+
+| Area | Control |
+|---|---|
+| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback and link-local ranges are refused unless the matching `ALLOW_*` flag opts in; CGNAT, documentation, multicast and reserved ranges are always refused. HTTP-probe redirects are re-validated. |
+| **Commands** | `ping` and `traceroute` receive only a validated numeric address, never user text. |
+| **Sessions** | HMAC-signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` when `SESSION_COOKIE_SECURE=true` or the request is HTTPS; Compose defaults it to `false` for local HTTP) plus a Redis allowlist record, so logout revokes the session server-side. 12-hour lifetime. |
+| **Login** | Constant-time credential comparison, 5 attempts per minute per IP, and a 15-minute refusal after 10 failures. |
+| **Requests** | CSRF tokens on every state-changing route, a global per-IP rate limit, stricter limits on login and history, a 3 MiB body limit, and WebSocket origin checks with global and per-IP connection ceilings. |
+| **Browser** | Strict CSP (`script-src 'self'`, no inline scripts, no CDNs), `X-Frame-Options`, `X-Content-Type-Options`, HSTS over HTTPS, `Referrer-Policy` and `Permissions-Policy`. All rendered data is HTML-escaped. |
+| **Storage** | Redis is the only datastore. There is no SQL database and there are no per-user records, so row-level security does not apply. Admin sessions are stored as SHA-256 digests, never as raw tokens. |
+| **Supply chain** | SHA-pinned actions, govulncheck, CodeQL, gitleaks, dependency review, and image scans of both architectures before any tag is published. |
+
+> [!IMPORTANT]
+> Port scans, ping and traceroute are open to anonymous visitors by default. Set `SCANS_REQUIRE_LOGIN=true` whenever the dashboard is reachable beyond loopback, and keep `TRUST_PROXY=false` unless clients cannot bypass your reverse proxy.
+
+This tool is intended for authorized network diagnostics and research. Users are responsible for complying with local regulations, and must acknowledge the built-in **Security & Legal Disclosure** before use. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## 🔄 Development workflow
+
+1. Branch from `main`. Direct commits to `main` are not accepted.
+2. Make the change and run the local checks below.
+3. Open a pull request. [Go CI](.github/workflows/go-ci.yml) runs lint, `go vet`, race-enabled tests, stress and fuzz smoke tests, `govulncheck`, the build, and a Docker build with an image scan on AMD64 and ARM64.
+4. Address review findings, then merge once CI is green. Images are published from `main` only after the same gate passes.
 
 ```bash
-# Run the same core checks used by CI
 go test -race -count=1 ./...
-go test -race -tags=stress -count=1 -run '^TestStress' ./internal/service
-govulncheck ./...
-npm ci --ignore-scripts
-npm test
-
-# Run linter
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run
+govulncheck ./...
+npm ci --ignore-scripts && npm test
 
 # Validate and build the container
 docker compose config
 docker build --check .
 docker build -t whois:local .
-docker run --rm --entrypoint /bin/sh whois:local -c 'cd /app && sha256sum -c assets.sha256'
 ```
-
-**Pinned versions.** Go 1.27.4 is pinned consistently in `go.mod` and the Docker builder. CI uses Node 26.11.1 and the asset build container uses Node 26.13.1. Runtime containers use Alpine 3.24.4 and Redis 8.10.2. The backend uses Echo 5.4.5 and the GeoIP2 2.5.0 reader; existing HTTP, WebSocket, and GeoIP JSON contracts are preserved. The vendored Chart.js bundle is version 4.5.1 from the npm release (`dist/chart.umd.min.js`, MIT license). CodeQL action steps are updated together so their shared configuration stays compatible.
-
-### DNS load validation
-
-The stress suite includes 10,000 normalized IP/domain lookups against local UDP, TCP, and DoH fixtures with 32 workers. It verifies answer types, IPv4/IPv6 PTR, CNAME chains, NXDOMAIN, resolver failover, and truncated UDP replies retried over TCP. This workload is deterministic and runs in CI without public DNS traffic.
-
-```bash
-go test -race -tags=stress -count=1 -run '^TestStressDNS' -v ./internal/service
-
-# Optional public-resolver validation: a fixed corpus repeated 10,000 times,
-# four workers, at most 40 logical queries/second, with latency/error reporting.
-WHOIS_LIVE_DNS_QUERIES=10000 go test -tags=integration -count=1 -timeout=16m -run '^TestLiveDNSQueries$' -v ./internal/service
-```
-
-The public test sends A, AAAA, MX, TXT, and IPv4/IPv6 PTR queries through the application's resolver failover to Cloudflare, Google, and Quad9. It is opt-in because results depend on network access and external DNS availability. It reports public-query failures separately from the deterministic stress suite; 10,000 repeated queries are not 10,000 distinct hosts.
 
 <details>
 <summary><b>CI/CD pipeline and supply chain</b></summary>
@@ -302,8 +338,46 @@ The Node runtime, container base images, QEMU helper image, Buildx binary, and B
 
 </details>
 
-## ⚖️ Compliance & security
+## 📐 Coding standards
 
-This tool is intended for authorized network diagnostics and research. Users are responsible for complying with local regulations. The platform includes a mandatory **Security & Legal Disclosure** system, so users must acknowledge the terms of use before proceeding. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+- **Go:** `gofmt` formatting and the linters in [.golangci.yml](.golangci.yml) (`govet`, `errcheck`, `staticcheck`, `unused`, `ineffassign`) must pass with zero issues.
+- **Errors:** wrap with `%w`, log details with Zap, and return only generic messages to clients.
+- **Network code:** never dial a user-supplied host directly. Use `utils.DialTarget` or `utils.ResolveValidatedTarget`, as [internal/service/ssl.go](internal/service/ssl.go) and [internal/service/ping.go](internal/service/ping.go) do.
+- **Frontend:** plain ES modules, no inline scripts or external CDNs. Every value written to `innerHTML` goes through `escapeHTML`; [static/js/render.js](static/js/render.js) is the reference.
+- **Secrets:** configuration comes from environment variables only. Templates receive `Config.TemplateView()`, which holds no credentials.
+
+## 🧪 Testing
+
+| Suite | Command | Covers |
+|---|---|---|
+| Unit and integration | `go test -race -count=1 ./...` | Handlers, services and storage against in-memory Redis (miniredis) and local fixtures |
+| Stress | `go test -race -tags=stress -count=1 -run '^TestStress' ./internal/service` | 10,000 deterministic DNS lookups over local UDP, TCP and DoH |
+| Fuzz | `go test -fuzz` targets in `internal/utils` and `internal/service` | Target normalization and port-spec parsing |
+| Frontend | `npm test` | Client state logic, the asset contract and a byte-for-byte reproducible asset build |
+
+<details>
+<summary><b>DNS load validation</b></summary>
+<br>
+
+
+The stress suite includes 10,000 normalized IP/domain lookups against local UDP, TCP, and DoH fixtures with 32 workers. It verifies answer types, IPv4/IPv6 PTR, CNAME chains, NXDOMAIN, resolver failover, and truncated UDP replies retried over TCP. This workload is deterministic and runs in CI without public DNS traffic.
+
+```bash
+go test -race -tags=stress -count=1 -run '^TestStressDNS' -v ./internal/service
+
+# Optional public-resolver validation: a fixed corpus repeated 10,000 times,
+# four workers, at most 40 logical queries/second, with latency/error reporting.
+WHOIS_LIVE_DNS_QUERIES=10000 go test -tags=integration -count=1 -timeout=16m -run '^TestLiveDNSQueries$' -v ./internal/service
+```
+
+The public test sends A, AAAA, MX, TXT, and IPv4/IPv6 PTR queries through the application's resolver failover to Cloudflare, Google, and Quad9. It is opt-in because results depend on network access and external DNS availability. It reports public-query failures separately from the deterministic stress suite; 10,000 repeated queries are not 10,000 distinct hosts.
+
+</details>
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Keep changes focused, add a test for new logic, and follow the patterns in the files linked under [Coding standards](#-coding-standards). Table-driven tests such as [internal/utils/target_test.go](internal/utils/target_test.go) are the model for new test cases. Security reports go through [SECURITY.md](SECURITY.md), not public issues.
+
+## ⚖️ License
 
 Released under the [MIT License](LICENSE).
