@@ -18,6 +18,9 @@ import (
 
 var unsupportedASNPattern = regexp.MustCompile(`(?i)^AS[0-9]+$`)
 
+// MaxTargetLength bounds one user-supplied target (host, URL, or CIDR).
+const MaxTargetLength = 2048
+
 const (
 	maxReverseDNSLookups   = 8
 	maxReverseDNSNames     = 8
@@ -84,6 +87,14 @@ func NormalizeTarget(input string) model.TargetInfo {
 	raw := strings.TrimSpace(input)
 	if raw == "" {
 		info.Error = "target is empty"
+		return info
+	}
+	// Targets are echoed into results and used in Redis cache keys; an
+	// unbounded URL path would let one request store megabytes per target.
+	if len(raw) > MaxTargetLength {
+		// Drop a multi-byte rune split by the cut so the echo stays valid UTF-8.
+		info.Input = strings.ToValidUTF8(raw[:MaxTargetLength], "")
+		info.Error = "target is too long"
 		return info
 	}
 

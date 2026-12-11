@@ -29,8 +29,10 @@ library, Echo, SSH, and OpenSSL vulnerabilities. Go's module-level advisory
 [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932) still applies to the
 unmaintained `golang.org/x/crypto/openpgp` package and has no fixed version.
 This application imports `golang.org/x/crypto/ocsp`, not OpenPGP; `govulncheck`
-reports no affected imported packages or reachable symbols. No ignore rule is
-used for this advisory. Reassess it whenever crypto imports change.
+reports no affected imported packages or reachable symbols. The image scans in
+CI and publication, which check out the repository, carry one expiring
+`.trivyignore` entry for this advisory. The daily scan of the published image
+does not read that file, and `govulncheck` uses no ignore rule. Reassess it whenever crypto imports change.
 
 Code-scanning results for `main` and the published `latest` image update only
 after fixes are merged, a new image is successfully published, and the relevant

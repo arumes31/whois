@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"whois/internal/model"
 )
@@ -158,4 +159,22 @@ func warningsContain(warnings []string, fragment string) bool {
 		}
 	}
 	return false
+}
+
+func TestNormalizeTargetRejectsOversizedInput(t *testing.T) {
+	t.Parallel()
+	info := NormalizeTarget("http://example.com/" + strings.Repeat("a", MaxTargetLength))
+	if info.Valid || info.Networkable || info.Error != "target is too long" {
+		t.Fatalf("oversized target accepted: %+v", info)
+	}
+	if len(info.Input) > MaxTargetLength {
+		t.Fatalf("oversized input echoed back: %d bytes", len(info.Input))
+	}
+	split := NormalizeTarget("http://example.com/" + strings.Repeat("a", MaxTargetLength-len("http://example.com/")-1) + "€x")
+	if !utf8.ValidString(split.Input) || len(split.Input) > MaxTargetLength {
+		t.Fatalf("truncated input is not valid UTF-8 (%d bytes)", len(split.Input))
+	}
+	if IsValidTarget("http://example.com/" + strings.Repeat("a", MaxTargetLength)) {
+		t.Fatal("oversized target passed IsValidTarget")
+	}
 }
