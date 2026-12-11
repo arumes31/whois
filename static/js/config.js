@@ -4,6 +4,8 @@ import {
 
 // Session-scoped: monitored-target names must not outlive the admin's tab.
 const AUDIT_KEY = 'whois_config_activity';
+// Earlier versions kept this log in localStorage; remove what they left behind.
+try { window.localStorage.removeItem(AUDIT_KEY); } catch { /* unavailable */ }
 
 function audit(action) {
   let entries = [];

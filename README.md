@@ -56,7 +56,7 @@ graph TD
 
 - **One process, two stores.** A single Go binary serves the UI, the HTTP API and the `/ws` stream. Redis holds everything that must survive a restart.
 - **Fan-out with limits.** Each target runs its modules in parallel goroutines bound to the request `context.Context`, under separate ceilings for concurrent targets, services and port-scan workers.
-- **Validated egress.** Every outbound connection resolves the target once, checks each address against the private/loopback/link-local/reserved policy, then dials that pinned address, so redirects and DNS rebinding cannot reach an internal network.
+- **Validated egress.** Every connection to a user-supplied target (and to WHOIS/RDAP referral servers) resolves the host once, checks each address against the private/loopback/link-local/reserved policy, then dials that pinned address, so redirects and DNS rebinding cannot reach an internal network. Requests to the fixed CT, DoH, MaxMind and OUI endpoints use ordinary HTTPS clients.
 - **DNS over HTTPS.** Queries are load-balanced across Cloudflare, Google and Quad9, with failover and short cooldowns for resolvers that fail.
 
 <a id="diagnostic-behavior"></a>
@@ -77,7 +77,7 @@ Target classification, TLS/HTTP inspection, DNS failover and port scanning are p
 
 **GeoIP, TLS and HTTP.** GeoIP results identify the actual resolved IP and distinguish missing coordinates from valid zero coordinates. TLS results include DNS and IP certificate identities and separate reported OCSP status, signer authorization and response freshness. HTTP checks evaluate effective script policies and enforced CSP framing protection.
 
-**Lookup databases and isolation.** Automatic GeoIP/OUI downloads and periodic updates are enabled by default. Set `AUTO_UPDATE_DATABASES=false` for offline startup and pre-populate the persistent lookup-data volume. An existing explicit `false` remains effective after upgrading. MaxMind downloads require both account variables and use HTTP Basic Authentication exclusively against MaxMind's HTTPS download endpoint; credentials are never placed in a URL or forwarded across redirects. There is no unauthenticated third-party GeoIP mirror fallback. For a more isolated deployment, also disable unneeded external-source feature flags and point DNS settings at internal resolvers.
+**Lookup databases and isolation.** Automatic GeoIP/OUI downloads and periodic updates are enabled by default. Set `AUTO_UPDATE_DATABASES=false` for offline startup and pre-populate the persistent lookup-data volume. An existing explicit `false` remains effective after upgrading. MaxMind downloads require both account variables and use HTTP Basic Authentication exclusively against MaxMind's HTTPS download endpoint; credentials are never placed in a URL or forwarded across redirects. There is no unauthenticated third-party GeoIP mirror fallback. For a more isolated deployment, also disable unneeded external-source feature flags and point DNS settings at internal resolvers. Target resolution and reverse DNS use the system resolver of the host or container, not `DNS_SERVERS`, so configure that resolver as well.
 
 </details>
 
@@ -292,9 +292,9 @@ The application takes untrusted targets and reaches out to them, so the controls
 
 | Area | Control |
 |---|---|
-| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback, link-local, CGNAT, documentation and reserved ranges are refused unless an `ALLOW_*` flag opts in. Redirects are re-validated. |
+| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback and link-local ranges are refused unless the matching `ALLOW_*` flag opts in; CGNAT, documentation, multicast and reserved ranges are always refused. HTTP-probe redirects are re-validated. |
 | **Commands** | `ping` and `traceroute` receive only a validated numeric address, never user text. |
-| **Sessions** | HMAC-signed cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production) plus a Redis allowlist record, so logout revokes the session server-side. 12-hour lifetime. |
+| **Sessions** | HMAC-signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` when `SESSION_COOKIE_SECURE=true` or the request is HTTPS; Compose defaults it to `false` for local HTTP) plus a Redis allowlist record, so logout revokes the session server-side. 12-hour lifetime. |
 | **Login** | Constant-time credential comparison, 5 attempts per minute per IP, and a 15-minute refusal after 10 failures. |
 | **Requests** | CSRF tokens on every state-changing route, a global per-IP rate limit, stricter limits on login and history, a 3 MiB body limit, and WebSocket origin checks with global and per-IP connection ceilings. |
 | **Browser** | Strict CSP (`script-src 'self'`, no inline scripts, no CDNs), `X-Frame-Options`, `X-Content-Type-Options`, HSTS over HTTPS, `Referrer-Policy` and `Permissions-Policy`. All rendered data is HTML-escaped. |
