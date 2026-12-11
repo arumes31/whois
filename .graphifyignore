@@ -1,0 +1,3 @@
+# Vendored third-party bundles (Chart.js) inflate the graph
+static/vendor/
+*.min.js

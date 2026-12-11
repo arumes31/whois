@@ -27,6 +27,13 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 10
 
+  # Maintain the digest-pinned images in the Compose files
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+
   # Maintain dependencies for Docker
   - package-ecosystem: "docker"
     directory: "/"

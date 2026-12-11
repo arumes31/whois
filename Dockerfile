@@ -7,7 +7,7 @@ COPY static ./static
 COPY templates ./templates
 RUN npm run build:assets && npm run assets:check
 
-FROM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder
+FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -18,6 +18,9 @@ FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0
 LABEL org.opencontainers.image.authors="https://github.com/arumes31" \
       org.opencontainers.image.source="https://github.com/arumes31/whois"
 WORKDIR /app
+# Fail closed outside Compose: production mode rejects default credentials,
+# short signing keys and wildcard CORS.
+ENV ENVIRONMENT=production
 
 # Alpine repositories retain the supported branch, not every historical APK
 # patch. Package names deliberately follow v3.24 security patches; see README.
