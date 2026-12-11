@@ -86,13 +86,6 @@ func validateSessionToken(token, secretKey string) bool {
 	return subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expectedSignature)) == 1
 }
 
-// constantTimeEqual compares fixed-size digests, so neither the comparison
-// time nor an early exit reveals the length of the configured credential.
-func constantTimeEqual(supplied, expected string) bool {
-	suppliedDigest, expectedDigest := sha256.Sum256([]byte(supplied)), sha256.Sum256([]byte(expected))
-	return subtle.ConstantTimeCompare(suppliedDigest[:], expectedDigest[:]) == 1
-}
-
 type Handler struct {
 	Storage     *storage.Storage
 	DNS         *service.DNSService
@@ -892,7 +885,8 @@ func (h *Handler) Login(c *echo.Context) error {
 		envPass := os.Getenv("CONFIG_PASS")
 
 		if user != "" && envUser != "" && pass != "" && envPass != "" &&
-			constantTimeEqual(user, envUser) && constantTimeEqual(pass, envPass) {
+			subtle.ConstantTimeCompare([]byte(user), []byte(envUser)) == 1 &&
+			subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
 			token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
 			if err != nil {
 				utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))

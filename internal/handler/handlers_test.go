@@ -1462,9 +1462,3 @@ func TestMacLookupRejectsInvalidInputBeforeRedis(t *testing.T) {
 		}
 	}
 }
-
-func TestConstantTimeEqual(t *testing.T) {
-	if !constantTimeEqual("secret", "secret") || constantTimeEqual("secret", "secret2") || constantTimeEqual("", "secret") {
-		t.Fatal("constantTimeEqual returned the wrong result")
-	}
-}
