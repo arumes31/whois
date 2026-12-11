@@ -29,7 +29,7 @@
 
 | Layer | Technologies |
 |---|---|
-| **Backend** | Go 1.27.4, Echo v5.4.7, gorilla/websocket, Zap logging, robfig/cron |
+| **Backend** | Go 1.27.5, Echo v5.4.7, gorilla/websocket, Zap logging, robfig/cron |
 | **Diagnostics** | miekg/dns (DoH, UDP, TCP), openrdap + likexian/whois, `crypto/tls` + OCSP, GeoIP2 reader 2.5.0, ICMP ping and traceroute |
 | **Frontend** | Vanilla ES modules, custom phosphor design system, Chart.js 4.5.1 (vendored), locally hosted fonts |
 | **Storage** | Redis 8.10.2 (go-redis v9): bounded DNS history, caches, login throttling, revocable admin sessions |
@@ -83,7 +83,7 @@ Target classification, TLS/HTTP inspection, DNS failover and port scanning are p
 
 ## 🚀 Getting started
 
-**Prerequisites:** Docker with Compose v2. (Go 1.27.4 and Node 26 only if you build outside Docker.)
+**Prerequisites:** Docker with Compose v2. (Go 1.27.5 and Node 26 only if you build outside Docker.)
 
 Compose refuses to start until you set the administrator credentials and the session-signing key.
 
@@ -117,7 +117,7 @@ All settings are environment variables, set in `.env` for Compose. Only `SECRET_
 | `MAX_WS_CONNECTIONS_PER_IP` | Per-client WebSocket connection ceiling; must not exceed the global ceiling | `8` |
 | `CONFIG_USER` | Administrator username; must be changed in production | `admin` outside Compose |
 | `CONFIG_PASS` | Administrator passcode; minimum 12 characters in production | `admin` outside Compose |
-| `ENVIRONMENT` | Runtime environment; Compose defaults to restrictive `production` behavior | `production` in Compose |
+| `ENVIRONMENT` | Runtime environment; Compose defaults to restrictive `production` behavior | `production` in Compose and the container image; `development` for a bare binary |
 | `SESSION_COOKIE_SECURE` | Send administrator cookies only over HTTPS; local HTTP Compose explicitly sets this false | `true` in production outside Compose |
 | `ALLOW_DEV_CORS` | Force-allow wildcard CORS even in non-development environment | `false` |
 | `CORS_ORIGINS` | Comma-separated cross-origin clients; same-origin use needs no entry | Empty |
