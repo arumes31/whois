@@ -177,18 +177,18 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 			}
 		}
 	}
-	if len(allowOrigins) == 0 {
-		if cfg.Environment == "development" || cfg.AllowDevCors {
-			allowOrigins = []string{"*"}
-		} else {
-			allowOrigins = []string{"none"}
-		}
+	if len(allowOrigins) == 0 && (cfg.Environment == "development" || cfg.AllowDevCors) {
+		allowOrigins = []string{"*"}
 	}
-	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		Skipper:      wsSkipper,
-		AllowOrigins: allowOrigins,
-		AllowMethods: []string{http.MethodGet, http.MethodPost},
-	}))
+	// With no allowed origins, register no CORS middleware at all: browsers then
+	// refuse cross-origin reads. Echo rejects placeholder origins at startup.
+	if len(allowOrigins) > 0 {
+		e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+			Skipper:      wsSkipper,
+			AllowOrigins: allowOrigins,
+			AllowMethods: []string{http.MethodGet, http.MethodPost},
+		}))
+	}
 	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
 		Skipper: wsSkipper,
 		Level:   5,

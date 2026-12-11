@@ -459,3 +459,40 @@ func TestNewServerShutdownClosesWebSockets(t *testing.T) {
 		t.Fatalf("application cleanup: %v", err)
 	}
 }
+
+// Production with no CORS_ORIGINS must start (Echo panics on placeholder
+// origins) and must not grant any cross-origin access.
+func TestNewServerProductionWithoutCORSOrigins(t *testing.T) {
+	t.Setenv("SECRET_KEY", strings.Repeat("k", 40))
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("CONFIG_USER", "operator")
+	t.Setenv("CONFIG_PASS", "a-long-test-passphrase")
+	t.Setenv("CORS_ORIGINS", "")
+	t.Setenv("AUTO_UPDATE_DATABASES", "false")
+	t.Chdir("../..")
+
+	utils.InitLogger()
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	cfg.RedisPort = "1"
+
+	server, closeServer := NewServer(cfg)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = closeServer(ctx)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/livez", nil)
+	req.Header.Set("Origin", "https://attacker.example")
+	rec := httptest.NewRecorder()
+	server.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/livez returned %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("cross-origin request granted Access-Control-Allow-Origin %q", got)
+	}
+}
