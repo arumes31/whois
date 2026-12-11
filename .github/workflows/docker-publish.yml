@@ -60,7 +60,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 (actions/setup-node@v7)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 (actions/setup-node@v7)
         with:
           node-version: 26.11.1
           cache: npm
@@ -133,7 +133,7 @@ jobs:
           TRIVY_PLATFORM: ${{ matrix.platform }}
 
       - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ always() && hashFiles(format('trivy-results-{0}.sarif', matrix.slug)) != '' }}
         with:
           sarif_file: trivy-results-${{ matrix.slug }}.sarif
