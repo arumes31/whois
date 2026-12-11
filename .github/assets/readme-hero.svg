@@ -1,13 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-labelledby="t d">
-  <title id="t">WHOIS: network diagnostics and discovery console</title>
-  <desc id="d">One target fans out to RDAP/WHOIS, DNS, TLS, HTTP, Certificate Transparency, GeoIP and port scan modules, and each result is streamed to the browser over WebSocket as soon as it finishes.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-labelledby="hero-t hero-d">
+  <title id="hero-t">WHOIS: network diagnostics and discovery console</title>
+  <desc id="hero-d">One target fans out to RDAP/WHOIS, DNS, TLS, HTTP, Certificate Transparency, GeoIP and port scan modules, and each result is streamed to the browser over WebSocket as soon as it finishes.</desc>
   <defs>
-    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+    <style><![CDATA[
+      /* The static markup is the complete picture; motion only replays it. */
+      .hero-row { animation: hero-row-in 9s ease-out infinite both; }
+      .hero-row:nth-of-type(2) { animation-delay: .25s; }
+      .hero-row:nth-of-type(3) { animation-delay: .5s; }
+      .hero-row:nth-of-type(4) { animation-delay: .75s; }
+      .hero-cursor { animation: hero-cursor-blink 1.1s steps(1) infinite; }
+      @keyframes hero-row-in { 0% { opacity: 0; } 6%, 100% { opacity: 1; } }
+      @keyframes hero-cursor-blink { 50% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .hero-row, .hero-cursor { animation: none; } }
+    ]]></style>
+    <pattern id="hero-scan" width="4" height="4" patternUnits="userSpaceOnUse">
       <rect width="4" height="2" fill="#24e98f" opacity="0.025"/>
     </pattern>
   </defs>
   <rect width="1200" height="440" rx="24" fill="#050806"/>
-  <rect width="1200" height="440" rx="24" fill="url(#scan)"/>
+  <rect width="1200" height="440" rx="24" fill="url(#hero-scan)"/>
   <rect x="1" y="1" width="1198" height="438" rx="23" fill="none" stroke="#183223" stroke-width="2"/>
 
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'JetBrains Mono', monospace">
@@ -29,16 +40,16 @@
     <text x="588" y="168" font-size="18" fill="#688674">normalize → classify → fan out</text>
 
     <g font-size="20">
-      <text x="588" y="210" fill="#24e98f">●</text><text x="614" y="210" fill="#9acbab">RDAP / WHOIS</text>
+      <g class="hero-row"><text x="588" y="210" fill="#24e98f">●</text><text x="614" y="210" fill="#9acbab">RDAP / WHOIS</text></g>
       <text x="870" y="210" fill="#24e98f">●</text><text x="896" y="210" fill="#9acbab">DNS + history</text>
-      <text x="588" y="246" fill="#24e98f">●</text><text x="614" y="246" fill="#9acbab">TLS chain, OCSP</text>
+      <g class="hero-row"><text x="588" y="246" fill="#24e98f">●</text><text x="614" y="246" fill="#9acbab">TLS chain, OCSP</text></g>
       <text x="870" y="246" fill="#24e98f">●</text><text x="896" y="246" fill="#9acbab">HTTP headers</text>
-      <text x="588" y="282" fill="#ffb454">●</text><text x="614" y="282" fill="#9acbab">CT subdomains</text>
+      <g class="hero-row"><text x="588" y="282" fill="#ffb454">●</text><text x="614" y="282" fill="#9acbab">CT subdomains</text></g>
       <text x="870" y="282" fill="#24e98f">●</text><text x="896" y="282" fill="#9acbab">GeoIP</text>
-      <text x="588" y="318" fill="#ffb454">●</text><text x="614" y="318" fill="#9acbab">Port scan</text>
+      <g class="hero-row"><text x="588" y="318" fill="#ffb454">●</text><text x="614" y="318" fill="#9acbab">Port scan</text></g>
       <text x="870" y="318" fill="#24e98f">●</text><text x="896" y="318" fill="#9acbab">Subnet calc</text>
     </g>
     <text x="588" y="362" font-size="18" fill="#688674">⇢ streamed over WebSocket</text>
-    <rect x="852" y="347" width="12" height="20" fill="#5cffad"/>
+    <rect class="hero-cursor" x="852" y="347" width="12" height="20" fill="#5cffad"/>
   </g>
 </svg>

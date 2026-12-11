@@ -1,6 +1,6 @@
 module whois
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
@@ -17,9 +17,9 @@ require (
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/robfig/cron/v3 v3.0.1
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 )
 
 require (

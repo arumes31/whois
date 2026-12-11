@@ -2,14 +2,17 @@ import {
   announce, copyText, downloadBlob, escapeHTML, fetchWithCSRF, readResponse, toast,
 } from './util.js';
 
+// Session-scoped: monitored-target names must not outlive the admin's tab.
 const AUDIT_KEY = 'whois_config_activity';
+// Earlier versions kept this log in localStorage; remove what they left behind.
+try { window.localStorage.removeItem(AUDIT_KEY); } catch { /* unavailable */ }
 
 function audit(action) {
   let entries = [];
-  try { entries = JSON.parse(window.localStorage.getItem(AUDIT_KEY) || '[]'); } catch { entries = []; }
+  try { entries = JSON.parse(window.sessionStorage.getItem(AUDIT_KEY) || '[]'); } catch { entries = []; }
   entries.push({ action, at: new Date().toISOString() });
   entries = entries.slice(-10);
-  try { window.localStorage.setItem(AUDIT_KEY, JSON.stringify(entries)); } catch { /* unavailable */ }
+  try { window.sessionStorage.setItem(AUDIT_KEY, JSON.stringify(entries)); } catch { /* unavailable */ }
   renderAudit(entries);
 }
 
@@ -18,7 +21,7 @@ function renderAudit(provided) {
   if (!list) return;
   let entries = provided;
   if (!entries) {
-    try { entries = JSON.parse(window.localStorage.getItem(AUDIT_KEY) || '[]'); } catch { entries = []; }
+    try { entries = JSON.parse(window.sessionStorage.getItem(AUDIT_KEY) || '[]'); } catch { entries = []; }
   }
   if (!Array.isArray(entries) || entries.length === 0) return;
   list.innerHTML = entries.slice().reverse().map((entry) => `<li><time datetime="${escapeHTML(entry.at)}">${escapeHTML(new Date(entry.at).toLocaleString())}</time> ${escapeHTML(entry.action)}</li>`).join('');

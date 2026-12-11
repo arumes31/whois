@@ -816,7 +816,13 @@ func (h *Handler) Scan(c *echo.Context) error {
 }
 
 func (h *Handler) MacLookup(c *echo.Context) error {
-	mac := c.FormValue("mac")
+	// Validate before touching Redis: the raw form value must never become a
+	// cache key, and the canonical form makes every spelling share one entry.
+	hardwareAddr, err := net.ParseMAC(strings.TrimSpace(c.FormValue("mac")))
+	if err != nil {
+		return c.HTML(http.StatusOK, "<div class='alert-err'>Error: invalid mac address format</div>")
+	}
+	mac := hardwareAddr.String()
 	ctx := c.Request().Context()
 	cacheKey := "mac:" + mac
 
@@ -829,7 +835,10 @@ func (h *Handler) MacLookup(c *echo.Context) error {
 
 	vendor, err := service.LookupMacVendor(ctx, mac)
 	if err != nil {
-		return c.HTML(http.StatusOK, fmt.Sprintf("<div class='alert-err'>Error: %v</div>", html.EscapeString(err.Error())))
+		// Lookup failures here are server-side (missing or unreadable database);
+		// keep file paths and OS errors in the log only.
+		utils.Log.Warn("MAC vendor lookup failed", utils.Field("error", err.Error()))
+		return c.HTML(http.StatusOK, "<div class='alert-err'>Error: MAC vendor database unavailable</div>")
 	}
 
 	_ = h.Storage.SetCache(ctx, cacheKey, vendor, 24*time.Hour)
