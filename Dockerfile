@@ -23,7 +23,7 @@ WORKDIR /app
 ENV ENVIRONMENT=production
 
 # Alpine repositories retain the supported branch, not every historical APK
-# patch. Package names deliberately follow v3.24 security patches; see README.
+# patch. Package names deliberately follow v3.25 security patches; see README.
 RUN addgroup -S -g 101 whoisgroup \
     && adduser -S -D -H -u 100 -G whoisgroup whoisuser \
     && apk upgrade --no-cache \

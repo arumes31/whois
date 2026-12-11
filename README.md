@@ -32,8 +32,8 @@
 | **Backend** | Go 1.27.5, Echo v5.4.7, gorilla/websocket, Zap logging, robfig/cron |
 | **Diagnostics** | miekg/dns (DoH, UDP, TCP), openrdap + likexian/whois, `crypto/tls` + OCSP, GeoIP2 reader 2.5.0, ICMP ping and traceroute |
 | **Frontend** | Vanilla ES modules, custom phosphor design system, Chart.js 4.5.1 (vendored), locally hosted fonts |
-| **Storage** | Redis 8.10.2 (go-redis v9): bounded DNS history, caches, login throttling, revocable admin sessions |
-| **Tooling** | Docker (Alpine 3.24.4), GitHub Actions, golangci-lint v2, govulncheck, Node 26 for the asset build |
+| **Storage** | Redis 8.12.2 (go-redis v9.24): bounded DNS history, caches, login throttling, revocable admin sessions |
+| **Tooling** | Docker (Alpine 3.25.0 runtime), GitHub Actions, golangci-lint v2, govulncheck, Node 26 for the asset build |
 
 ## 🏗️ Project architecture
 
@@ -334,7 +334,7 @@ GitHub Actions uses commit-SHA-pinned actions for linting, `go vet`, race-enable
 
 The manual **Delete Old Packages** workflow defaults to a dry run. When explicitly enabled, it prunes only untagged manifests older than 30 days and discovers all children referenced by retained multi-architecture tags before deletion; inspection failures stop deletion for that package.
 
-The Node runtime, container base images, QEMU helper image, Buildx binary, and BuildKit image are pinned exactly in release automation. Runtime `apk add` dependencies intentionally follow compatible patch revisions from the Alpine 3.24 repositories: exact APK pins are not retained indefinitely by Alpine mirrors and would make otherwise reproducible rebuilds fail. CI bypasses the cached runtime stage so those packages are refreshed for every build. Pull requests build and scan both AMD64 and ARM64 images on native runners and block on fixable vulnerabilities at every severity, including advisories without an assigned severity. Publication also scans every immutable architecture digest before it can receive a deployment tag.
+The Node runtime, container base images, QEMU helper image, Buildx binary, and BuildKit image are pinned exactly in release automation. Runtime `apk add` dependencies intentionally follow compatible patch revisions from the Alpine 3.25 repositories: exact APK pins are not retained indefinitely by Alpine mirrors and would make otherwise reproducible rebuilds fail. CI bypasses the cached runtime stage so those packages are refreshed for every build. Pull requests build and scan both AMD64 and ARM64 images on native runners and block on fixable vulnerabilities at every severity, including advisories without an assigned severity. Publication also scans every immutable architecture digest before it can receive a deployment tag.
 
 </details>
 
