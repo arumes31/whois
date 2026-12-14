@@ -234,7 +234,8 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 			return true
 		}
 		switch c.Request().URL.Path {
-		case "/livez", "/readyz", "/health", "/metrics", "/system-stats", "/robots.txt":
+		// /mcp authenticates with a bearer token, never with cookies.
+		case "/livez", "/readyz", "/health", "/metrics", "/system-stats", "/robots.txt", "/mcp":
 			return true
 		default:
 			return false
@@ -311,6 +312,9 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 			ExpiresIn: 15 * time.Minute,
 		}),
 	})
+	if mcpHandler := h.MCPHandler(cfg.MCPReadToken, cfg.MCPWriteToken); mcpHandler != nil {
+		e.Any("/mcp", echo.WrapHandler(mcpHandler))
+	}
 	e.GET("/login", h.Login)
 	e.POST("/login", h.Login, loginLimiter)
 	e.GET("/scanner", h.Scanner, h.ScanLoginRequired)

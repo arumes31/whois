@@ -133,6 +133,26 @@ All settings are environment variables, set in `.env` for Compose. Only `SECRET_
 </details>
 
 <details>
+<summary><b>🤖 MCP server</b></summary>
+
+`/mcp` serves the diagnostics to AI assistants over the [Model Context Protocol](https://modelcontextprotocol.io) (streamable HTTP, stateless). It is off unless a token is set; clients send `Authorization: Bearer <token>`.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MCP_READ_TOKEN` | Grants the read tools: `lookup`, `dns_lookup`, `domain_checks`, `dns_history`, `mac_lookup`, `list_monitored`. At least 32 characters. | - |
+| `MCP_WRITE_TOKEN` | Grants the read tools plus `monitor_add` and `monitor_remove`. At least 32 characters, different from the read token. | - |
+
+```json
+{ "mcpServers": { "whois": { "type": "http", "url": "https://whois.example.com/mcp",
+  "headers": { "Authorization": "Bearer <MCP_READ_TOKEN>" } } } }
+```
+
+> [!WARNING]
+> Tool results contain text written by third parties (WHOIS records, HTTP headers, page titles and meta tags), and that text reaches the AI provider of the MCP client. A crafted page could try to steer the assistant (prompt injection). Hand out the write token only to clients you trust.
+
+</details>
+
+<details>
 <summary><b>📡 DNS, networking & Redis</b></summary>
 
 | Variable | Description | Default |
