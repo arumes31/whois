@@ -845,6 +845,31 @@ func (h *Handler) MacLookup(c *echo.Context) error {
 	return c.HTML(http.StatusOK, fmt.Sprintf("<div class='alert-ok'>MAC vendor for %s ▸ %s</div>", html.EscapeString(mac), html.EscapeString(vendor)))
 }
 
+// startConfigSession issues a revocable administrator session cookie.
+func (h *Handler) startConfigSession(c *echo.Context) error {
+	token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
+	if err != nil {
+		utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))
+		return echo.NewHTTPError(http.StatusInternalServerError, "Unable to create session")
+	}
+	if err := h.Storage.StoreConfigSession(c.Request().Context(), token, sessionTTL); err != nil {
+		utils.Log.Error("failed to register config session", utils.Field("error", err.Error()))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Configuration sessions unavailable").Wrap(err)
+	}
+	// #nosec G124 -- secureCookie enforces Secure in production and for HTTPS requests.
+	c.SetCookie(&http.Cookie{
+		Name:     "session_id",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   h.secureCookie(c),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(sessionTTL.Seconds()),
+		Expires:  time.Now().Add(sessionTTL),
+	})
+	return nil
+}
+
 func (h *Handler) Login(c *echo.Context) error {
 	pCfg := utils.ProxyConfig{TrustProxy: h.AppConfig.TrustProxy, UseCloudflare: h.AppConfig.UseCloudflare}
 	realIP := utils.ExtractIP(c, pCfg)
@@ -862,6 +887,10 @@ func (h *Handler) Login(c *echo.Context) error {
 		"next":         next,
 		"page_title":   "Configuration Access",
 		"real_ip":      realIP,
+		"entra":        h.AppConfig.Entra.Enabled,
+	}
+	if c.QueryParam("entra_error") != "" && h.AppConfig.Entra.Enabled {
+		pageData["error"] = "Microsoft sign-in was refused. Contact an administrator if this is unexpected."
 	}
 
 	if c.Request().Method == http.MethodPost {
@@ -887,29 +916,12 @@ func (h *Handler) Login(c *echo.Context) error {
 		if user != "" && envUser != "" && pass != "" && envPass != "" &&
 			subtle.ConstantTimeCompare([]byte(user), []byte(envUser)) == 1 &&
 			subtle.ConstantTimeCompare([]byte(pass), []byte(envPass)) == 1 {
-			token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
-			if err != nil {
-				utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))
-				return echo.NewHTTPError(http.StatusInternalServerError, "Unable to create session")
-			}
-			if err := h.Storage.StoreConfigSession(c.Request().Context(), token, sessionTTL); err != nil {
-				utils.Log.Error("failed to register config session", utils.Field("error", err.Error()))
-				return echo.NewHTTPError(http.StatusServiceUnavailable, "Configuration sessions unavailable").Wrap(err)
+			if err := h.startConfigSession(c); err != nil {
+				return err
 			}
 			if err := h.Storage.ClearLoginFailures(ctx, realIP); err != nil {
 				utils.Log.Warn("failed to reset login failure count", utils.Field("ip", realIP), utils.Field("error", err.Error()))
 			}
-			// #nosec G124 -- secureCookie enforces Secure in production and for HTTPS requests.
-			c.SetCookie(&http.Cookie{
-				Name:     "session_id",
-				Value:    token,
-				Path:     "/",
-				HttpOnly: true,
-				Secure:   h.secureCookie(c),
-				SameSite: http.SameSiteLaxMode,
-				MaxAge:   int(sessionTTL.Seconds()),
-				Expires:  time.Now().Add(sessionTTL),
-			})
 			return c.Redirect(http.StatusFound, "/config")
 		}
 		failures, err = h.Storage.RecordLoginFailure(ctx, realIP, loginFailureWindow, maxLoginFailures)

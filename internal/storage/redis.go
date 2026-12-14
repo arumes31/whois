@@ -40,6 +40,7 @@ type RedisClient interface {
 	Eval(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd
 	SAdd(ctx context.Context, key string, members ...interface{}) *redis.IntCmd
 	SCard(ctx context.Context, key string) *redis.IntCmd
+	GetDel(ctx context.Context, key string) *redis.StringCmd
 }
 
 type Storage struct {
@@ -407,6 +408,11 @@ func (s *Storage) GetCache(ctx context.Context, key string) (string, error) {
 		utils.Log.Warn("redis cache error", utils.Field("key", key), utils.Field("error", err.Error()))
 	}
 	return res, err
+}
+
+// TakeCache reads and deletes a key atomically, so a value is used once.
+func (s *Storage) TakeCache(ctx context.Context, key string) (string, error) {
+	return s.Client.GetDel(ctx, key).Result()
 }
 
 func (s *Storage) SetCache(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
