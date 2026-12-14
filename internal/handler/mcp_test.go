@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -56,8 +57,31 @@ func TestMCPTokensAndTools(t *testing.T) {
 	if !strings.Contains(added, `\"added\":true`) && !strings.Contains(added, `"added":true`) {
 		t.Fatalf("monitor_add = %s", added)
 	}
+	_, removed := call(write, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"monitor_remove","arguments":{"target":"https://example.com/path"}}}`)
+	if !strings.Contains(removed, "example.com") {
+		t.Fatalf("monitor_remove = %s", removed)
+	}
+	_, _ = call(write, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"monitor_add","arguments":{"target":"example.com"}}}`)
 	_, listed := call(read, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_monitored","arguments":{}}}`)
 	if !strings.Contains(listed, "example.com") {
 		t.Fatalf("list_monitored = %s", listed)
+	}
+	items, _ := h.Storage.GetMonitoredItems(context.Background())
+	if len(items) != 1 {
+		t.Fatalf("URL removal must match the stored host; items = %v", items)
+	}
+	// A loopback proxy forwards the public Host header; that must still work.
+	req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(list))
+	req.Host = "whois.example.com"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+read)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("proxied Host status = %d", resp.StatusCode)
 	}
 }

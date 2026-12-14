@@ -46,6 +46,13 @@ func (h *Handler) newMCPServer(write bool) *mcp.Server {
 			if !utils.NormalizeTarget(in.Target).Networkable {
 				return nil, nil, errors.New("invalid or non-networkable target")
 			}
+			// Share the diagnostic-chain limit with browser and bulk lookups.
+			select {
+			case h.targetSem <- struct{}{}:
+				defer func() { <-h.targetSem }()
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
 			cfg := h.AppConfig
 			return nil, h.queryItem(ctx, in.Target, cfg.EnableDNS, cfg.EnableWhois, cfg.EnableCT, cfg.EnableSSL, cfg.EnableHTTP, cfg.EnableGeo), nil
 		})
@@ -133,6 +140,9 @@ func (h *Handler) newMCPServer(write bool) *mcp.Server {
 		Description: "Remove a target from periodic DNS monitoring (requires the write token)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTargetInput) (*mcp.CallToolResult, any, error) {
 			item := strings.TrimSpace(in.Target)
+			if target := utils.NormalizeTarget(item); target.Valid && target.Host != "" {
+				item = target.Host // same identity monitor_add stores
+			}
 			if item == "" {
 				return nil, nil, errors.New("invalid monitored target")
 			}
@@ -162,7 +172,12 @@ func (h *Handler) MCPHandler(readToken, writeToken string) http.Handler {
 			return writeServer
 		}
 		return readServer
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
+		// The SDK's localhost Host check guards unauthenticated local servers
+		// against DNS rebinding; every /mcp request needs a bearer token a
+		// rebinding page cannot obtain, and the check would reject all requests
+		// arriving through a loopback reverse proxy with the public Host.
+		DisableLocalhostProtection: true})
 	protected := http.NewCrossOriginProtection().Handler(mcpHandler)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
