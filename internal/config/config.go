@@ -54,7 +54,10 @@ type Config struct {
 	// ScansRequireLogin restricts port scans, ping, and traceroute to
 	// authenticated administrators for publicly reachable deployments.
 	ScansRequireLogin bool
-	Entra             EntraConfig
+	// MCPReadToken / MCPWriteToken enable the /mcp endpoint (bearer tokens).
+	MCPReadToken  string
+	MCPWriteToken string
+	Entra         EntraConfig
 }
 
 // EntraConfig configures Microsoft Entra ID single sign-on for the
@@ -143,6 +146,8 @@ func LoadConfig() (*Config, error) {
 		DNSHistoryTTLHours:    getEnvInt("DNS_HISTORY_TTL_HOURS", 720, 1, 8760),
 		SessionCookieSecure:   getEnvBool("SESSION_COOKIE_SECURE", environment == "production"),
 		ScansRequireLogin:     getEnvBool("SCANS_REQUIRE_LOGIN", false),
+		MCPReadToken:          strings.TrimSpace(os.Getenv("MCP_READ_TOKEN")),
+		MCPWriteToken:         strings.TrimSpace(os.Getenv("MCP_WRITE_TOKEN")),
 		Entra: EntraConfig{
 			Enabled:      getEnvBool("ENTRA_ENABLED", false),
 			TenantID:     strings.TrimSpace(os.Getenv("ENTRA_TENANT_ID")),
@@ -180,6 +185,14 @@ func LoadConfig() (*Config, error) {
 		if len(cfg.SecretKey) < 32 || strings.Contains(strings.ToUpper(cfg.SecretKey), "DO_NOT_USE") {
 			return nil, fmt.Errorf("SECRET_KEY must contain at least 32 characters and not be a known placeholder in production")
 		}
+	}
+	for name, token := range map[string]string{"MCP_READ_TOKEN": cfg.MCPReadToken, "MCP_WRITE_TOKEN": cfg.MCPWriteToken} {
+		if token != "" && len(token) < 32 {
+			return nil, fmt.Errorf("%s must contain at least 32 characters", name)
+		}
+	}
+	if cfg.MCPReadToken != "" && cfg.MCPReadToken == cfg.MCPWriteToken {
+		return nil, fmt.Errorf("MCP_READ_TOKEN and MCP_WRITE_TOKEN must differ")
 	}
 	if cfg.Entra.Enabled {
 		e := cfg.Entra

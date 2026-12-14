@@ -53,6 +53,9 @@ services:
       SCANS_REQUIRE_LOGIN: "${SCANS_REQUIRE_LOGIN:-false}"
       ALLOWED_DOMAIN: "${ALLOWED_DOMAIN:-}"
       WS_SKIP_ORIGIN_CHECK: "${WS_SKIP_ORIGIN_CHECK:-false}"
+      # Optional MCP endpoint at /mcp; empty tokens keep it disabled.
+      MCP_READ_TOKEN: "${MCP_READ_TOKEN:-}"
+      MCP_WRITE_TOKEN: "${MCP_WRITE_TOKEN:-}"
       # Optional Entra ID sign-in; mount the secret file with an override (see README).
       ENTRA_ENABLED: "${ENTRA_ENABLED:-false}"
       ENTRA_TENANT_ID: "${ENTRA_TENANT_ID:-}"
