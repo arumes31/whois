@@ -1,0 +1,19 @@
+# Security controls
+
+The application takes untrusted targets and reaches out to them, so the controls below are part of the design, not add-ons.
+
+| Area | Control |
+|---|---|
+| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback and link-local ranges are refused unless the matching `ALLOW_*` flag opts in; CGNAT, documentation, multicast and reserved ranges are always refused. HTTP-probe redirects are re-validated. |
+| **Commands** | `ping` and `traceroute` receive only a validated numeric address, never user text. |
+| **Sessions** | HMAC-signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` when `SESSION_COOKIE_SECURE=true` or the request is HTTPS; Compose defaults it to `false` for local HTTP) plus a Redis allowlist record, so logout revokes the session server-side. 12-hour lifetime. |
+| **Login** | Constant-time credential comparison, 5 attempts per minute per IP, and a 15-minute refusal after 10 failures. |
+| **Requests** | CSRF tokens on every state-changing route, a global per-IP rate limit, stricter limits on login and history, a 3 MiB body limit, and WebSocket origin checks with global and per-IP connection ceilings. |
+| **Browser** | Strict CSP (`script-src 'self'`, no inline scripts, no CDNs), `X-Frame-Options`, `X-Content-Type-Options`, HSTS over HTTPS, `Referrer-Policy` and `Permissions-Policy`. All rendered data is HTML-escaped. |
+| **Storage** | Redis is the only datastore. There is no SQL database and there are no per-user records, so row-level security does not apply. Admin sessions are stored as SHA-256 digests, never as raw tokens. |
+| **Supply chain** | SHA-pinned actions, govulncheck, CodeQL, gitleaks, dependency review, and image scans of both architectures before any tag is published. |
+
+> [!IMPORTANT]
+> Port scans, ping and traceroute are open to anonymous visitors by default. Set `SCANS_REQUIRE_LOGIN=true` whenever the dashboard is reachable beyond loopback, and keep `TRUST_PROXY=false` unless clients cannot bypass your reverse proxy.
+
+This tool is intended for authorized network diagnostics and research. Users are responsible for complying with local regulations, and must acknowledge the built-in **Security & Legal Disclosure** before use. To report a vulnerability, see [SECURITY.md](../SECURITY.md).

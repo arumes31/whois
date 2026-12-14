@@ -61,7 +61,10 @@ dummy.mmdb
 Thumbs.db
 desktop.ini
 graphify-out/
-docs/
+docs/plans/
 tasks/
 
 .claudeignore
+scripts/video/
+# Mounted secrets (e.g. the Entra client secret)
+secrets/
