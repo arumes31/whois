@@ -1,0 +1,92 @@
+# Configuration
+
+All settings are environment variables, set in `.env` for Compose. Only `SECRET_KEY`, `CONFIG_USER` and `CONFIG_PASS` are required.
+
+## Core & security
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SECRET_KEY` | **Required** signing key for administrator sessions; generate at least 32 random bytes | None |
+| `SEO_ENABLED` | Enable SEO optimizations and dynamic metadata | `false` |
+| `SEO_DOMAIN` | Canonical domain for SEO indexing | - |
+| `ALLOWED_DOMAIN` | Base domain allowed for WebSocket connections | - |
+| `WS_SKIP_ORIGIN_CHECK` | Completely disable WebSocket origin validation | `false` |
+| `MAX_WS_CONNECTIONS` | Process-wide WebSocket connection ceiling | `128` |
+| `MAX_WS_CONNECTIONS_PER_IP` | Per-client WebSocket connection ceiling; must not exceed the global ceiling | `8` |
+| `CONFIG_USER` | Administrator username; must be changed in production | `admin` outside Compose |
+| `CONFIG_PASS` | Administrator passcode; minimum 12 characters in production | `admin` outside Compose |
+| `ENVIRONMENT` | Runtime environment; Compose defaults to restrictive `production` behavior | `production` in Compose and the container image; `development` for a bare binary |
+| `SESSION_COOKIE_SECURE` | Send administrator cookies only over HTTPS; local HTTP Compose explicitly sets this false | `true` in production outside Compose |
+| `ALLOW_DEV_CORS` | Force-allow wildcard CORS even in non-development environment | `false` |
+| `CORS_ORIGINS` | Comma-separated cross-origin clients; same-origin use needs no entry | Empty |
+| `TRUSTED_IPS` | CSV of IPs/CIDRs allowed to access `/metrics`; widen only to your Prometheus scraper, because NAT or ingress can make external clients appear private | `127.0.0.1,::1` |
+| `TRUSTED_PROXIES` | CSV of proxy IP/CIDR ranges allowed to supply client-IP headers | `127.0.0.1/32,::1/128` |
+| `TRUST_PROXY` | Trust `X-Forwarded-For` headers; enable only behind a trusted proxy | `false` |
+| `USE_CLOUDFLARE` | Use `CF-Connecting-IP` for client identification | `false` |
+| `ALLOW_PRIVATE_IPS` | Permit diagnostics against RFC1918/ULA private ranges | `false` |
+| `ALLOW_LOOPBACK_IPS` | Separately permit loopback targets (development only) | `false` |
+| `ALLOW_LINK_LOCAL_IPS` | Separately permit link-local targets, including metadata ranges | `false` |
+| `SCANS_REQUIRE_LOGIN` | Require administrator login for the port scanner, ping, and traceroute; recommended when the dashboard is reachable beyond loopback | `false` |
+
+
+## MCP server
+
+`/mcp` serves the diagnostics to AI assistants over the [Model Context Protocol](https://modelcontextprotocol.io) (streamable HTTP, stateless). It is off unless a token is set; clients send `Authorization: Bearer <token>`.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MCP_READ_TOKEN` | Grants the read tools: `lookup`, `dns_lookup`, `domain_checks`, `dns_history`, `mac_lookup`, `list_monitored`. At least 32 characters. | - |
+| `MCP_WRITE_TOKEN` | Grants the read tools plus `monitor_add` and `monitor_remove`. At least 32 characters, different from the read token. | - |
+
+```json
+{ "mcpServers": { "whois": { "type": "http", "url": "https://whois.example.com/mcp",
+  "headers": { "Authorization": "Bearer <MCP_READ_TOKEN>" } } } }
+```
+
+> [!WARNING]
+> Tool results contain text written by third parties (WHOIS records, HTTP headers, page titles and meta tags), and that text reaches the AI provider of the MCP client. A crafted page could try to steer the assistant (prompt injection). Hand out the write token only to clients you trust.
+
+
+## DNS, networking & Redis
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `DNS_SERVERS` | CSV of DoH resolvers used for multi-vector lookups | `Cloudflare, Google, Quad9` |
+| `BOOTSTRAP_DNS` | DNS used to resolve the hostnames of DoH providers | `1.1.1.1, 9.9.9.9` |
+| `DNS_MAX_ATTEMPTS` | Resolver attempts before returning an error; unhealthy resolvers receive a short cooldown | `3` |
+| `DNS_HISTORY_MAX_TARGETS` | Maximum target histories retained in Redis | `1000` |
+| `DNS_HISTORY_TTL_HOURS` | Retention window for per-target DNS history | `720` |
+| `MAX_TARGET_CONCURRENCY` | Maximum target diagnostic chains running at once | `4` |
+| `MAX_SERVICE_CONCURRENCY` | Maximum individual diagnostic services running at once | `12` |
+| `PORT_SCAN_CONCURRENCY` | TCP scan worker count | `32` |
+| `PORT_SCAN_MAX_PORTS` | Maximum ports accepted in one scan | `1024` |
+| `PORT` | Local port the web server listens on | `5000` |
+| `WHOIS_BIND_ADDRESS` | Host address used by Compose's published HTTP port | `127.0.0.1` |
+| `WHOIS_PORT` | Host port published by Compose | `14400` |
+| `REDIS_HOST` | Hostname of the Redis server | `localhost` |
+| `REDIS_PORT` | Port of the Redis server | `6379` |
+| `REDIS_PASSWORD` | Redis AUTH password; Compose also applies it to the bundled Redis with `--requirepass` | Empty (no AUTH) |
+| `REDIS_MAXMEMORY` | Redis data-memory ceiling beneath the container limit | `192mb` |
+| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached | `allkeys-lru` |
+
+
+## Diagnostic features
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ENABLE_GEO` | Enable local GeoIP city/location lookups when a database is installed | `true` |
+| `AUTO_UPDATE_DATABASES` | Download and periodically refresh GeoIP/OUI databases; set to `false` for offline startup | `true` |
+| `ENABLE_DNS` | Enable authoritative DNS record retrieval | `true` |
+| `ENABLE_WHOIS` | Enable WHOIS and RDAP data retrieval | `true` |
+| `ENABLE_SSL` | Enable SSL/TLS certificate analysis | `true` |
+| `ENABLE_HTTP` | Enable HTTP security header inspection | `true` |
+| `ENABLE_CT` | Enable Certificate Transparency log discovery | `true` |
+
+
+## External API keys
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `MAXMIND_ACCOUNT_ID` | MaxMind Account ID; required together with the license key | - |
+| `MAXMIND_LICENSE_KEY` | MaxMind License Key; required together with the account ID | - |
+
