@@ -21,6 +21,9 @@
         <div id="capsLockStatus" class="field-help" role="status" aria-live="polite"></div>
       </div>
       <button type="submit" id="loginSubmit" class="btn btn--solid" style="width:100%;justify-content:center;margin-top:8px"><span>LOGON</span></button>
+      {{ if .entra }}
+      <a href="/auth/entra/login" class="btn" style="width:100%;justify-content:center;margin-top:8px">SIGN IN WITH MICROSOFT</a>
+      {{ end }}
       <p class="field-help login-session-note">Authentication uses an HttpOnly session cookie. The requested destination is restored after successful sign-in.</p>
     </form>
   </div>

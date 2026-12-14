@@ -54,6 +54,20 @@ type Config struct {
 	// ScansRequireLogin restricts port scans, ping, and traceroute to
 	// authenticated administrators for publicly reachable deployments.
 	ScansRequireLogin bool
+	Entra             EntraConfig
+}
+
+// EntraConfig configures Microsoft Entra ID single sign-on for the
+// administrator area. The client secret is read from a mounted file.
+type EntraConfig struct {
+	Enabled      bool
+	TenantID     string
+	ClientID     string
+	SecretFile   string
+	RedirectURL  string
+	Scopes       string
+	AdminAppRole string
+	Authority    string
 }
 
 // TemplateView is the subset of Config exposed to HTML templates. It holds no
@@ -129,6 +143,16 @@ func LoadConfig() (*Config, error) {
 		DNSHistoryTTLHours:    getEnvInt("DNS_HISTORY_TTL_HOURS", 720, 1, 8760),
 		SessionCookieSecure:   getEnvBool("SESSION_COOKIE_SECURE", environment == "production"),
 		ScansRequireLogin:     getEnvBool("SCANS_REQUIRE_LOGIN", false),
+		Entra: EntraConfig{
+			Enabled:      getEnvBool("ENTRA_ENABLED", false),
+			TenantID:     strings.TrimSpace(os.Getenv("ENTRA_TENANT_ID")),
+			ClientID:     strings.TrimSpace(os.Getenv("ENTRA_CLIENT_ID")),
+			SecretFile:   strings.TrimSpace(os.Getenv("ENTRA_CLIENT_SECRET_FILE")),
+			RedirectURL:  strings.TrimSpace(os.Getenv("ENTRA_REDIRECT_URL")),
+			Scopes:       getEnv("ENTRA_SCOPES", "openid profile email"),
+			AdminAppRole: getEnv("ENTRA_ADMIN_APP_ROLE", "Whois.Admin"),
+			Authority:    strings.TrimRight(getEnv("ENTRA_AUTHORITY", "https://login.microsoftonline.com"), "/"),
+		},
 	}
 
 	if cfg.SecretKey == "" {
@@ -155,6 +179,18 @@ func LoadConfig() (*Config, error) {
 		}
 		if len(cfg.SecretKey) < 32 || strings.Contains(strings.ToUpper(cfg.SecretKey), "DO_NOT_USE") {
 			return nil, fmt.Errorf("SECRET_KEY must contain at least 32 characters and not be a known placeholder in production")
+		}
+	}
+	if cfg.Entra.Enabled {
+		e := cfg.Entra
+		if e.TenantID == "" || e.ClientID == "" || e.SecretFile == "" || e.RedirectURL == "" || e.AdminAppRole == "" {
+			return nil, fmt.Errorf("ENTRA_ENABLED requires ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET_FILE, ENTRA_REDIRECT_URL and ENTRA_ADMIN_APP_ROLE")
+		}
+		if secret, err := os.ReadFile(e.SecretFile); err != nil || strings.TrimSpace(string(secret)) == "" {
+			return nil, fmt.Errorf("ENTRA_CLIENT_SECRET_FILE is not readable or empty")
+		}
+		if !strings.HasPrefix(e.Authority, "https://") || (cfg.Environment == "production" && !strings.HasPrefix(e.RedirectURL, "https://")) {
+			return nil, fmt.Errorf("ENTRA_AUTHORITY must use https, and ENTRA_REDIRECT_URL must use https in production")
 		}
 	}
 	if cfg.TrustProxy || cfg.UseCloudflare {
@@ -200,7 +236,7 @@ func validateConfiguredValues() error {
 		"TRUST_PROXY", "USE_CLOUDFLARE", "ENABLE_GEO", "ENABLE_SSL", "ENABLE_WHOIS",
 		"ENABLE_DNS", "ENABLE_CT", "ENABLE_HTTP", "AUTO_UPDATE_DATABASES", "SEO_ENABLED", "WS_SKIP_ORIGIN_CHECK",
 		"ALLOW_PRIVATE_IPS", "ALLOW_LOOPBACK_IPS", "ALLOW_LINK_LOCAL_IPS", "ALLOW_DEV_CORS", "SESSION_COOKIE_SECURE",
-		"SCANS_REQUIRE_LOGIN",
+		"SCANS_REQUIRE_LOGIN", "ENTRA_ENABLED",
 	}
 	for _, key := range boolKeys {
 		if value, ok := os.LookupEnv(key); ok {
