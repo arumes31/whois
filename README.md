@@ -153,6 +153,35 @@ All settings are environment variables, set in `.env` for Compose. Only `SECRET_
 </details>
 
 <details>
+<summary><b>🔑 Microsoft Entra ID sign-in</b></summary>
+
+Optional single sign-on for the administrator area, next to the password login. Register a single-tenant app in Entra ID, add the redirect URL, create an App Role (default value `Whois.Admin`) and assign it to the people who may administer whois. Every whois session is a full administrator, so users without that role are refused.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ENTRA_ENABLED` | Show **Sign in with Microsoft** and enable `/auth/entra/*` | `false` |
+| `ENTRA_TENANT_ID` / `ENTRA_CLIENT_ID` | App registration; the tenant is checked on every login | - |
+| `ENTRA_CLIENT_SECRET_FILE` | Path to a mounted file holding the client secret (never in env) | - |
+| `ENTRA_REDIRECT_URL` | Must match the registration, e.g. `https://host/auth/entra/callback`; HTTPS in production | - |
+| `ENTRA_ADMIN_APP_ROLE` | App Role value required to sign in | `Whois.Admin` |
+| `ENTRA_SCOPES` | Requested scopes | `openid profile email` |
+
+With Compose, set the `ENTRA_*` values in `.env` and mount the secret through a `docker-compose.override.yml` (picked up automatically by `docker compose up`; add `-f` for the GHCR file):
+
+```yaml
+services:
+  web:
+    secrets: [entra_client_secret]   # appears at /run/secrets/entra_client_secret
+secrets:
+  entra_client_secret:
+    file: ./entra_client_secret.txt
+```
+
+The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry and the App Role. As OIDC Core 3.1.3.7 allows, the ID token signature is not checked, because the token comes directly from Microsoft's token endpoint over TLS.
+
+</details>
+
+<details>
 <summary><b>📡 DNS, networking & Redis</b></summary>
 
 | Variable | Description | Default |

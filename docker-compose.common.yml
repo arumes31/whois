@@ -56,6 +56,14 @@ services:
       # Optional MCP endpoint at /mcp; empty tokens keep it disabled.
       MCP_READ_TOKEN: "${MCP_READ_TOKEN:-}"
       MCP_WRITE_TOKEN: "${MCP_WRITE_TOKEN:-}"
+      # Optional Entra ID sign-in; mount the secret file with an override (see README).
+      ENTRA_ENABLED: "${ENTRA_ENABLED:-false}"
+      ENTRA_TENANT_ID: "${ENTRA_TENANT_ID:-}"
+      ENTRA_CLIENT_ID: "${ENTRA_CLIENT_ID:-}"
+      ENTRA_CLIENT_SECRET_FILE: "${ENTRA_CLIENT_SECRET_FILE:-/run/secrets/entra_client_secret}"
+      ENTRA_REDIRECT_URL: "${ENTRA_REDIRECT_URL:-}"
+      ENTRA_ADMIN_APP_ROLE: "${ENTRA_ADMIN_APP_ROLE:-Whois.Admin}"
+      ENTRA_SCOPES: "${ENTRA_SCOPES:-openid profile email}"
     restart: unless-stopped
     init: true
     read_only: true

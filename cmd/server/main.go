@@ -316,6 +316,8 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		e.Any("/mcp", echo.WrapHandler(mcpHandler))
 	}
 	e.GET("/login", h.Login)
+	e.GET("/auth/entra/login", h.EntraLogin, loginLimiter)
+	e.GET("/auth/entra/callback", h.EntraCallback, loginLimiter)
 	e.POST("/login", h.Login, loginLimiter)
 	e.GET("/scanner", h.Scanner, h.ScanLoginRequired)
 	e.POST("/scan", h.Scan, h.ScanLoginRequired)

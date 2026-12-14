@@ -219,3 +219,27 @@ func TestLoadConfigValidatesAllowedDomain(t *testing.T) {
 		t.Fatalf("valid allowed domain rejected: %v", err)
 	}
 }
+
+func TestLoadConfigEntraValidation(t *testing.T) {
+	t.Setenv("SECRET_KEY", "test-secret")
+	t.Setenv("ENTRA_ENABLED", "tru")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("misspelled ENTRA_ENABLED must fail")
+	}
+	t.Setenv("ENTRA_ENABLED", "true")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("ENTRA_ENABLED without settings must fail")
+	}
+	secret := t.TempDir() + "/secret"
+	if err := os.WriteFile(secret, []byte("s"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ENTRA_TENANT_ID", "t")
+	t.Setenv("ENTRA_CLIENT_ID", "c")
+	t.Setenv("ENTRA_CLIENT_SECRET_FILE", secret)
+	t.Setenv("ENTRA_REDIRECT_URL", "http://localhost:5000/auth/entra/callback")
+	cfg, err := LoadConfig()
+	if err != nil || !cfg.Entra.Enabled || cfg.Entra.AdminAppRole != "Whois.Admin" {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
+	}
+}
