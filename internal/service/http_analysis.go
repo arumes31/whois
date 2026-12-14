@@ -67,8 +67,15 @@ func GetHTTPInfo(ctx context.Context, target string) *model.HTTPInfo {
 	info.Grade = gradeForScore(info.Score)
 	info.CORS = inspectCORS(resp.Header)
 	info.AllowedMethods = probeAllowedMethods(ctx, resp.Request.URL)
-	info.RobotsTXT = probeWellKnown(ctx, resp.Request.URL, "/robots.txt")
-	info.SecurityTXT = probeWellKnown(ctx, resp.Request.URL, "/.well-known/security.txt")
+	base := resp.Request.URL
+	var robots string
+	info.RobotsTXT, robots = probeWellKnownBody(ctx, base, "/robots.txt")
+	info.SecurityTXT, _ = probeWellKnownBody(ctx, base, "/.well-known/security.txt")
+	info.Sitemap = ProbeSitemap(ctx, base, robots)
+	info.WAF = DetectWAF(resp)
+	var generator string
+	info.Social, info.Links, generator = ParsePage(probe.body, base)
+	info.Tech = DetectTech(resp, probe.body, generator)
 	return info
 }
 
@@ -544,27 +551,6 @@ func probeAllowedMethods(ctx context.Context, base *url.URL) []string {
 	}
 	sort.Strings(methods)
 	return methods
-}
-
-func probeWellKnown(ctx context.Context, base *url.URL, path string) string {
-	u := *base
-	u.Path, u.RawQuery, u.Fragment = path, "", ""
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return "unavailable"
-	}
-	transport := safeHTTPTransport(false)
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Timeout: 4 * time.Second, Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "unavailable"
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return "present"
-	}
-	return fmt.Sprintf("not found (%d)", resp.StatusCode)
 }
 
 func looksLikeDirectoryListing(body string) bool {

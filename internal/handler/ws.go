@@ -644,6 +644,10 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 			}
 			sendLog("DNS resolution finished for " + target)
 			sendDone("dns")
+			if !isIP {
+				send("dnssec", service.CheckDNSSEC(dnsDetails))
+				send("blocklists", service.CheckBlocklists(ctx, target))
+			}
 		}()
 	}
 
