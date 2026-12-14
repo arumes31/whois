@@ -311,13 +311,13 @@ type sitemapDoc struct {
 // /sitemap.xml. Sitemap indexes are reported, not expanded.
 func ProbeSitemap(ctx context.Context, base *url.URL, robots string) *model.SitemapInfo {
 	candidates := robotsSitemaps(robots)
+	if len(candidates) > 3 {
+		candidates = candidates[:3]
+	}
 	root := *base
 	root.Path, root.RawQuery, root.Fragment = "/sitemap.xml", "", ""
 	candidates = append(candidates, root.String())
-	for i, candidate := range candidates {
-		if i >= 3 {
-			break
-		}
+	for _, candidate := range candidates {
 		u, err := url.Parse(candidate)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			continue
@@ -327,7 +327,7 @@ func ProbeSitemap(ctx context.Context, base *url.URL, robots string) *model.Site
 			continue
 		}
 		var doc sitemapDoc
-		if xml.Unmarshal([]byte(body), &doc) != nil {
+		if xml.Unmarshal([]byte(body), &doc) != nil || (doc.XMLName.Local != "urlset" && doc.XMLName.Local != "sitemapindex") {
 			return &model.SitemapInfo{URL: u.String(), Status: "unparseable (not XML or truncated at 2 MiB)"}
 		}
 		info := &model.SitemapInfo{URL: u.String(), Status: "present", Index: doc.XMLName.Local == "sitemapindex"}

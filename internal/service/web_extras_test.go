@@ -65,6 +65,8 @@ func TestCheckDNSSEC(t *testing.T) {
 	ds := key.ToDS(dns.SHA256)
 	bad := *ds
 	bad.Digest = strings.Repeat("A", len(ds.Digest))
+	wrongAlg := *ds
+	wrongAlg.Algorithm = dns.RSASHA256
 	rdata := func(rr dns.RR) string { return strings.SplitN(rr.String(), "\t", 5)[4] }
 	detail := func(qtype string, values ...string) model.DNSQueryDetail {
 		d := model.DNSQueryDetail{QueryName: "example.com.", QueryType: qtype, Status: "ok"}
@@ -74,12 +76,13 @@ func TestCheckDNSSEC(t *testing.T) {
 		return d
 	}
 	cases := map[string]model.DNSDetails{
-		"valid":    {"DS": detail("DS", rdata(ds)), "DNSKEY": detail("DNSKEY", rdata(key))},
-		"unsigned": {"DS": detail("DS"), "DNSKEY": detail("DNSKEY")},
-		"mismatch": {"DS": detail("DS", rdata(&bad)), "DNSKEY": detail("DNSKEY", rdata(key))},
+		"valid":     {"DS": detail("DS", rdata(ds)), "DNSKEY": detail("DNSKEY", rdata(key))},
+		"unsigned":  {"DS": detail("DS"), "DNSKEY": detail("DNSKEY")},
+		"mismatch":  {"DS": detail("DS", rdata(&wrongAlg)), "DNSKEY": detail("DNSKEY", rdata(key))},
+		"mismatch ": {"DS": detail("DS", rdata(&bad)), "DNSKEY": detail("DNSKEY", rdata(key))},
 	}
 	for want, details := range cases {
-		if got := CheckDNSSEC(details); got.Status != want {
+		if got := CheckDNSSEC(details); got.Status != strings.TrimSpace(want) {
 			t.Errorf("%s: got %+v", want, got)
 		}
 	}
@@ -95,6 +98,8 @@ func TestCheckBlocklists(t *testing.T) {
 			return dns.RcodeSuccess, []net.IP{net.ParseIP("93.184.216.34")}, nil
 		case "9.9.9.9:53":
 			return dns.RcodeNameError, nil, nil
+		case "1.1.1.2:53":
+			return dns.RcodeServerFailure, nil, nil
 		case "94.140.14.14:53":
 			return dns.RcodeSuccess, []net.IP{net.ParseIP("0.0.0.0")}, nil
 		}
@@ -103,6 +108,9 @@ func TestCheckBlocklists(t *testing.T) {
 	blocked := map[string]bool{}
 	for _, r := range checkBlocklists(context.Background(), "example.com", fake) {
 		blocked[r.Resolver] = r.Blocked
+		if r.Resolver == "1.1.1.2" && r.Error == "" {
+			t.Error("SERVFAIL must be reported as an error")
+		}
 	}
 	if !blocked["9.9.9.9"] || !blocked["94.140.14.14"] || blocked["1.1.1.2"] {
 		t.Fatalf("blocked = %v", blocked)

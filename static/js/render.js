@@ -469,7 +469,7 @@ function httpExtras(data) {
 function renderDnssec(data) {
   const tone = { valid: 'chip--ok', unsigned: 'chip--warn', mismatch: 'chip--bad' }[data.status] || '';
   const tags = data.matched_key_tags?.length ? kvRow('KEY TAGS', data.matched_key_tags.join(', ')) : '';
-  return openDetails('dnssec', data.status === 'mismatch' ? 'error' : 'success',
+  return openDetails('dnssec', ['mismatch', 'incomplete'].includes(data.status) ? 'error' : 'success',
     `<div class="chips"><span class="chip ${tone}">${escapeHTML(String(data.status || 'unknown').toUpperCase())}</span></div><p class="result-note">${escapeHTML(data.detail)}</p>${tags}`);
 }
 
@@ -480,7 +480,8 @@ function renderBlocklists(data) {
     const chip = r.error ? '<span class="chip chip--warn">ERROR</span>' : r.blocked ? '<span class="chip chip--bad">BLOCKED</span>' : '<span class="chip chip--ok">OK</span>';
     return `<dl class="kv"><dt>${escapeHTML(r.name)}</dt><dd>${chip} <small>${escapeHTML(r.resolver)} → ${escapeHTML(r.error || r.answer)}</small></dd></dl>`;
   }).join('');
-  return openDetails('blocklists', blocked ? 'error' : 'success',
+  const failed = data.some((r) => r.error);
+  return openDetails('blocklists', blocked || failed ? 'error' : 'success',
     `<p class="result-note">Blocked by ${blocked} of ${data.length} public filtering resolvers.</p>${rows}`);
 }
 

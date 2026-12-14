@@ -49,7 +49,7 @@ func CheckDNSSEC(details model.DNSDetails) model.DNSSECCheck {
 		}
 		for _, key := range keys {
 			got := key.ToDS(want.DigestType)
-			if got != nil && got.KeyTag == want.KeyTag && strings.EqualFold(got.Digest, want.Digest) {
+			if got != nil && got.KeyTag == want.KeyTag && key.Algorithm == want.Algorithm && strings.EqualFold(got.Digest, want.Digest) {
 				matched = append(matched, want.KeyTag)
 			}
 		}
@@ -110,8 +110,15 @@ func queryA(ctx context.Context, resolver, domain string) (int, []net.IP, error)
 	msg.SetQuestion(dns.Fqdn(domain), dns.TypeA)
 	client := &dns.Client{Timeout: 3 * time.Second}
 	reply, err := exchangeDNSContext(ctx, client, msg, resolver)
+	if err == nil && reply.Truncated {
+		client.Net = "tcp"
+		reply, err = exchangeDNSContext(ctx, client, msg, resolver)
+	}
 	if err != nil {
 		return 0, nil, err
+	}
+	if reply.Truncated {
+		return 0, nil, fmt.Errorf("truncated reply")
 	}
 	var ips []net.IP
 	for _, rr := range reply.Answer {
@@ -141,6 +148,8 @@ func checkBlocklists(ctx context.Context, domain string, query blockQueryFunc) [
 			switch {
 			case err != nil:
 				res.Error = err.Error()
+			case rcode != dns.RcodeSuccess && rcode != dns.RcodeNameError:
+				res.Error = "resolver returned " + dns.RcodeToString[rcode]
 			case len(ips) > 0:
 				parts := make([]string, len(ips))
 				for j, ip := range ips {
