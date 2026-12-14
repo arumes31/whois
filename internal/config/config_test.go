@@ -222,6 +222,10 @@ func TestLoadConfigValidatesAllowedDomain(t *testing.T) {
 
 func TestLoadConfigEntraValidation(t *testing.T) {
 	t.Setenv("SECRET_KEY", "test-secret")
+	t.Setenv("ENTRA_ENABLED", "tru")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("misspelled ENTRA_ENABLED must fail")
+	}
 	t.Setenv("ENTRA_ENABLED", "true")
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("ENTRA_ENABLED without settings must fail")
