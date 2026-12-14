@@ -58,8 +58,8 @@ func TestMCPTokensAndTools(t *testing.T) {
 		t.Fatalf("monitor_add = %s", added)
 	}
 	_, removed := call(write, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"monitor_remove","arguments":{"target":"https://example.com/path"}}}`)
-	if !strings.Contains(removed, "example.com") {
-		t.Fatalf("monitor_remove = %s", removed)
+	if items, _ := h.Storage.GetMonitoredItems(context.Background()); len(items) != 0 {
+		t.Fatalf("URL removal must match the stored host; monitor_remove = %s, items = %v", removed, items)
 	}
 	_, _ = call(write, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"monitor_add","arguments":{"target":"example.com"}}}`)
 	_, listed := call(read, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_monitored","arguments":{}}}`)
@@ -75,7 +75,7 @@ func TestMCPTokensAndTools(t *testing.T) {
 	req.Host = "whois.example.com"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+read)
+	req.Header.Set("Authorization", "bearer "+read) // scheme is case-insensitive
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -180,7 +180,8 @@ func (h *Handler) MCPHandler(readToken, writeToken string) http.Handler {
 		DisableLocalhostProtection: true})
 	protected := http.NewCrossOriginProtection().Handler(mcpHandler)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+		ok = ok && strings.EqualFold(scheme, "Bearer") // auth schemes are case-insensitive (RFC 7235)
 		switch {
 		case ok && tokenMatches(token, writeToken):
 			r = r.WithContext(context.WithValue(r.Context(), mcpWriteKey{}, true))
