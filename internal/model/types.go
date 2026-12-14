@@ -155,10 +155,54 @@ type HTTPInfo struct {
 	RobotsTXT        string            `json:"robots_txt,omitempty"`
 	SecurityTXT      string            `json:"security_txt,omitempty"`
 	DirectoryListing bool              `json:"directory_listing"`
+	WAF              []string          `json:"waf,omitempty"`
+	Tech             []string          `json:"tech,omitempty"`
+	Social           *SocialTags       `json:"social,omitempty"`
+	Links            *LinkSummary      `json:"links,omitempty"`
+	Sitemap          *SitemapInfo      `json:"sitemap,omitempty"`
 	Score            int               `json:"score"`
 	Grade            string            `json:"grade,omitempty"`
 	Issues           []string          `json:"issues,omitempty"`
 	Error            string            `json:"error,omitempty"`
+}
+
+// SocialTags holds page metadata written by the target site (untrusted text).
+type SocialTags struct {
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Favicon     string            `json:"favicon,omitempty"`
+	Canonical   string            `json:"canonical,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
+}
+
+type LinkSummary struct {
+	Internal int      `json:"internal"`
+	External int      `json:"external"`
+	Hosts    []string `json:"external_hosts,omitempty"`
+}
+
+type SitemapInfo struct {
+	URL    string   `json:"url,omitempty"`
+	Status string   `json:"status"`
+	URLs   int      `json:"urls"`
+	Index  bool     `json:"index,omitempty"`
+	Sample []string `json:"sample,omitempty"`
+}
+
+// DNSSECCheck compares the parent DS set with the zone's DNSKEY set (one chain
+// link only; RRSIGs are not verified).
+type DNSSECCheck struct {
+	Status  string   `json:"status"` // unsigned, valid, mismatch, incomplete
+	Detail  string   `json:"detail"`
+	KeyTags []uint16 `json:"matched_key_tags,omitempty"`
+}
+
+type BlocklistResult struct {
+	Name     string `json:"name"`
+	Resolver string `json:"resolver"`
+	Blocked  bool   `json:"blocked"`
+	Answer   string `json:"answer"`
+	Error    string `json:"error,omitempty"`
 }
 
 type HistoryEntry struct {

@@ -642,6 +642,10 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 					sendLog("DNS history was not saved because some queries failed")
 				}
 			}
+			if !isIP {
+				send("dnssec", service.CheckDNSSEC(dnsDetails))
+				send("blocklists", service.CheckBlocklists(ctx, target))
+			}
 			sendLog("DNS resolution finished for " + target)
 			sendDone("dns")
 		}()

@@ -6,6 +6,8 @@ const SERVICE_LABELS = {
   geo: 'GEO LOCATION',
   whois: 'WHOIS DATA',
   dns: 'DNS RECORDS',
+  dnssec: 'DNSSEC CHAIN',
+  blocklists: 'DNS BLOCK LISTS',
   subdomains: 'SUBDOMAIN DISCOVERY',
   portscan: 'PORT SCAN',
   ping: 'PING ICMP',
@@ -243,7 +245,7 @@ function renderDns(data, evidence = {}) {
     let inner = '';
     let hasFindings = Boolean(data?.error);
     if (data?.error) inner += `<div class="findings findings--err">${escapeHTML(data.error)}</div>`;
-    if (Object.keys(evidence).length) inner += '<p class="result-note">TTL values are seconds remaining when observed. DNSSEC signatures have not been validated by this application.</p>';
+    if (Object.keys(evidence).length) inner += '<p class="result-note">TTL values are seconds remaining when observed. DNSSEC signatures are not verified; the DNSSEC CHAIN module checks DS against DNSKEY only.</p>';
     for (const type of types) {
       const val = data?.[type] || [];
       const detail = evidence[type];
@@ -428,8 +430,59 @@ function renderHttp(data) {
     ${redirects ? `<div class="dns-type">REDIRECTS</div><ul style="padding:6px 8px;font-size:11px">${redirects}</ul>` : ''}
     ${cookies ? `<div class="dns-type">COOKIES</div><ul style="padding:6px 8px;font-size:11px">${cookies}</ul>` : ''}
     ${checks ? `<div class="dns-type">SECURITY CHECKS</div><ul style="padding:6px 8px;font-size:11px">${checks}</ul>` : ''}
+    ${httpExtras(data)}
     ${issues ? `<div class="findings"><strong>ATTENTION NEEDED</strong><ul>${issues}</ul></div>` : ''}`;
   return openDetails('http', failed ? 'error' : 'success', body);
+}
+
+function chipList(values) {
+  return `<div class="chips">${values.map((v) => `<span class="chip">${escapeHTML(v)}</span>`).join('')}</div>`;
+}
+
+// Page metadata is written by the target site: always escaped, favicon shown as text only.
+function httpExtras(data) {
+  let out = '';
+  if (data.waf?.length) out += `<div class="dns-type">FIREWALL / CDN</div>${chipList(data.waf)}`;
+  else out += kvRow('FIREWALL / CDN', 'none detected (many WAFs are invisible)', { copy: false });
+  if (data.tech?.length) out += `<div class="dns-type">TECH STACK</div>${chipList(data.tech)}`;
+  const social = data.social;
+  if (social) {
+    out += '<div class="dns-type">SOCIAL TAGS</div>';
+    if (social.title) out += kvRow('TITLE', social.title);
+    if (social.description) out += kvRow('DESCRIPTION', social.description);
+    if (social.canonical) out += kvRow('CANONICAL', social.canonical);
+    if (social.favicon) out += kvRow('FAVICON', social.favicon);
+    for (const [key, value] of Object.entries(social.meta || {})) out += kvRow(key, value);
+  }
+  if (data.links) {
+    out += kvRow('LINKS', `${data.links.internal} internal · ${data.links.external} external`, { copy: false });
+    if (data.links.external_hosts?.length) out += chipList(data.links.external_hosts);
+  }
+  if (data.sitemap) {
+    const sm = data.sitemap;
+    out += kvRow('SITEMAP', sm.url ? `${sm.status} · ${sm.urls} ${sm.index ? 'sitemaps (index)' : 'URLs'} · ${sm.url}` : sm.status, { copy: false });
+    if (sm.sample?.length) out += `<details><summary><small>SITEMAP SAMPLE</small></summary>${preLines(sm.sample)}</details>`;
+  }
+  return out;
+}
+
+function renderDnssec(data) {
+  const tone = { valid: 'chip--ok', unsigned: 'chip--warn', mismatch: 'chip--bad' }[data.status] || '';
+  const tags = data.matched_key_tags?.length ? kvRow('KEY TAGS', data.matched_key_tags.join(', ')) : '';
+  return openDetails('dnssec', ['mismatch', 'incomplete'].includes(data.status) ? 'error' : 'success',
+    `<div class="chips"><span class="chip ${tone}">${escapeHTML(String(data.status || 'unknown').toUpperCase())}</span></div><p class="result-note">${escapeHTML(data.detail)}</p>${tags}`);
+}
+
+function renderBlocklists(data) {
+  if (!Array.isArray(data)) return errorDetails('blocklists', 'Unexpected response');
+  const blocked = data.filter((r) => r.blocked).length;
+  const rows = data.map((r) => {
+    const chip = r.error ? '<span class="chip chip--warn">ERROR</span>' : r.blocked ? '<span class="chip chip--bad">BLOCKED</span>' : '<span class="chip chip--ok">OK</span>';
+    return `<dl class="kv"><dt>${escapeHTML(r.name)}</dt><dd>${chip} <small>${escapeHTML(r.resolver)} → ${escapeHTML(r.error || r.answer)}</small></dd></dl>`;
+  }).join('');
+  const failed = data.some((r) => r.error);
+  return openDetails('blocklists', blocked || failed ? 'error' : 'success',
+    `<p class="result-note">Blocked by ${blocked} of ${data.length} public filtering resolvers.</p>${rows}`);
 }
 
 function renderCt(data) {
@@ -451,6 +504,8 @@ export function renderService(service, data, target, section, evidence) {
     case 'geo': return renderGeo(data);
     case 'whois': return renderWhois(data);
     case 'dns': return renderDns(data, evidence);
+    case 'dnssec': return renderDnssec(data);
+    case 'blocklists': return renderBlocklists(data);
     case 'subdomains': return renderSubdomains(data);
     case 'portscan': return renderPortscan(data);
     case 'ping': return renderPing(data, target, section);

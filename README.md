@@ -275,6 +275,8 @@ scripts/            asset build, asset contract checks and frontend tests
 | 🛡️ | **Port scanner** | Open-port detection and service banner grabbing, with optional login enforcement. |
 | 🧭 | **Provider-free target intelligence** | Normalizes pasted URLs, detects domains/IPv4/IPv6/CIDRs, classifies private, reserved, documentation, CGNAT and bogon ranges, and performs reverse DNS locally. |
 | 🔐 | **TLS & HTTP posture** | Certificate chains, SANs, fingerprints, supported TLS versions, OCSP stapling, redirects, timings, cookies, CORS, security headers and well-known policy files. |
+| 🧱 | **Site fingerprint** | Firewall/CDN detection (Cloudflare, Akamai, Imperva, …), inferred tech stack, Open Graph/Twitter tags, favicon, internal/external link counts and sitemap.xml, all from the HTTP probe the app already makes. |
+| 🔏 | **DNSSEC chain & block lists** | Checks that the parent DS matches a published DNSKEY (RRSIGs are not verified), and asks 10 public filtering resolvers (Quad9, Cloudflare, AdGuard, CleanBrowsing, OpenDNS, DNS4EU, Control D) whether they block the domain. No API keys. |
 | 🧮 | **Subnet calculator** | Exact IPv4 and IPv6 network math computed on the server, with no DNS or provider queries. |
 | 📡 | **Live WebSocket streaming** | Each diagnostic result and discovery event is pushed as soon as it completes. |
 | 📈 | **Automated monitoring** | Periodic DNS health checks with change detection and unified diff history. |
