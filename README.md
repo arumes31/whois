@@ -46,6 +46,7 @@
 | 🛡️ | **Port scan, ping, traceroute** | Open ports with banners; can require login on public deployments. |
 | 🧮 | **Subnet calculator** | Exact IPv4/IPv6 math on the server, no network queries. |
 | 📈 | **Monitoring** | Scheduled DNS checks with unified-diff change history. |
+| 🔑 | **Microsoft Entra ID sign-in** | Optional single sign-on for the admin area, limited to one App Role. |
 | 🤖 | **MCP server** | Lets AI assistants run lookups and manage monitoring through `/mcp`. |
 | 📦 | **No paid APIs, no CDNs** | Every check runs locally or against free public sources; all UI assets are served by the app. |
 
@@ -166,6 +167,7 @@ All settings are environment variables. The full list is in [docs/configuration.
 | `SCANS_REQUIRE_LOGIN` | `false` | no | Restrict port scan, ping and traceroute to the administrator |
 | `ENABLE_DNS` / `ENABLE_WHOIS` / `ENABLE_SSL` / `ENABLE_HTTP` / `ENABLE_CT` / `ENABLE_GEO` | `true` | no | Turn individual modules off |
 | `MCP_READ_TOKEN` / `MCP_WRITE_TOKEN` | - | no | Enable `/mcp` (see below) |
+| `ENTRA_ENABLED` + `ENTRA_*` | `false` | no | Microsoft Entra ID sign-in ([setup](docs/configuration.md#microsoft-entra-id-sign-in)) |
 | `MAXMIND_ACCOUNT_ID` / `MAXMIND_LICENSE_KEY` | - | no | Free MaxMind account for GeoLite2 GeoIP |
 
 ## MCP server
