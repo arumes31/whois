@@ -68,7 +68,14 @@ services:
     secrets: [entra_client_secret]   # appears at /run/secrets/entra_client_secret
 secrets:
   entra_client_secret:
-    file: ./entra_client_secret.txt
+    file: ./secrets/entra_client_secret   # secrets/ is git- and docker-ignored
+```
+
+The container runs as UID 100, so give it read access without making the file world-readable (Linux):
+
+```bash
+mkdir -p secrets && printf '%s' '<client secret>' > secrets/entra_client_secret
+sudo chown 100 secrets/entra_client_secret && sudo chmod 0400 secrets/entra_client_secret
 ```
 
 The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry and the App Role. As OIDC Core 3.1.3.7 allows, the ID token signature is not checked, because the token comes directly from Microsoft's token endpoint over TLS.

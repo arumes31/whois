@@ -1,8 +1,8 @@
 // Records the README demo against a running instance.
 // Usage (see .github/assets/README.md):
-//   docker run --rm --add-host=host.docker.internal:host-gateway -e BASE=http://host.docker.internal:14400 \
+//   docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -e BASE=http://127.0.0.1:14400 \
 //     -v "$PWD/scripts:/rec" -w /rec mcr.microsoft.com/playwright:v1.66.0-noble \
-//     sh -c 'npm i -s playwright@1.66.0 && node record-demo.mjs'
+//     sh -c 'npm i -s --no-save playwright@1.66.0 && node record-demo.mjs'
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch();
@@ -26,6 +26,7 @@ const pin = async (find, ms) => {
   }
 };
 const section = (s) => `document.querySelector('.service-section[data-service="${s}"]')?.scrollIntoView({ block: 'start' })`;
+await page.waitForSelector('[data-service="whois"] details', { timeout: 30000 });
 await pin(section('whois'), 2200);
 await pin(section('dnssec'), 2600);
 await pin(section('blocklists'), 3000);

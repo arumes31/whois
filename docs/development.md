@@ -29,7 +29,7 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run
 govulncheck ./...
 npm ci --ignore-scripts && npm test
 
-# Validate and build the container
+# Validate and build the container (needs a .env with CONFIG_USER, CONFIG_PASS and SECRET_KEY; see the README quick start)
 docker compose config
 docker build --check .
 docker build -t whois:local .

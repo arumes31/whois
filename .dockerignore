@@ -36,3 +36,5 @@ data/*.tar.gz
 **/*_test.go
 internal/service/static/background.jpg
 static/background.jpg
+# Mounted secrets (e.g. the Entra client secret)
+secrets/

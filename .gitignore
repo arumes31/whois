@@ -66,3 +66,5 @@ tasks/
 
 .claudeignore
 scripts/video/
+# Mounted secrets (e.g. the Entra client secret)
+secrets/
