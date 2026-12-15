@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 
@@ -261,18 +262,21 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
 	return s[:n] + "…"
 }
 
 // fetchSmall GETs a URL through the SSRF-safe transport, without following
 // redirects, and returns at most limit bytes of the body.
-func fetchSmall(ctx context.Context, target string, limit int64) (int, string, error) {
+func fetchSmall(ctx context.Context, target string, limit int64, insecure bool) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; whois-diagnostics)")
-	transport := safeHTTPTransport(false)
+	transport := safeHTTPTransport(insecure)
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 5 * time.Second, Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -309,7 +313,7 @@ type sitemapDoc struct {
 
 // ProbeSitemap reads the first sitemap declared in robots.txt, falling back to
 // /sitemap.xml. Sitemap indexes are reported, not expanded.
-func ProbeSitemap(ctx context.Context, base *url.URL, robots string) *model.SitemapInfo {
+func ProbeSitemap(ctx context.Context, base *url.URL, robots string, insecure bool) *model.SitemapInfo {
 	candidates := robotsSitemaps(robots)
 	if len(candidates) > 3 {
 		candidates = candidates[:3]
@@ -322,7 +326,7 @@ func ProbeSitemap(ctx context.Context, base *url.URL, robots string) *model.Site
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			continue
 		}
-		status, body, err := fetchSmall(ctx, u.String(), maxSitemapBody)
+		status, body, err := fetchSmall(ctx, u.String(), maxSitemapBody, insecure)
 		if err != nil || status < 200 || status >= 300 {
 			continue
 		}
@@ -348,10 +352,10 @@ func ProbeSitemap(ctx context.Context, base *url.URL, robots string) *model.Site
 }
 
 // probeWellKnownBody returns a status label and, when present, the body.
-func probeWellKnownBody(ctx context.Context, base *url.URL, path string) (string, string) {
+func probeWellKnownBody(ctx context.Context, base *url.URL, path string, insecure bool) (string, string) {
 	u := *base
 	u.Path, u.RawQuery, u.Fragment = path, "", ""
-	status, body, err := fetchSmall(ctx, u.String(), 256*1024)
+	status, body, err := fetchSmall(ctx, u.String(), 256*1024, insecure)
 	if err != nil {
 		return "unavailable", ""
 	}

@@ -425,13 +425,13 @@ func TestDownloadGeoDB_Errors(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	err := DownloadGeoDB(ts.URL)
+	err := downloadGeoDB(context.Background(), ts.URL, t.TempDir()+"/db.mmdb", ts.Client(), "", "")
 	if err == nil {
 		t.Error("Expected error for 404 status")
 	}
 
 	// Invalid URL
-	err = DownloadGeoDB("://invalid-url")
+	err = downloadGeoDB(context.Background(), "://invalid-url", t.TempDir()+"/db.mmdb", http.DefaultClient, "", "")
 	if err == nil {
 		t.Error("Expected error for invalid URL")
 	}
@@ -578,26 +578,16 @@ func TestExtractTarGz_Success(t *testing.T) {
 	_ = tw.Close()
 	_ = gw.Close()
 
-	geoMu.Lock()
-	oldPath := geoPath
-	geoPath = path
-	geoMu.Unlock()
-	defer func() {
-		geoMu.Lock()
-		geoPath = oldPath
-		geoMu.Unlock()
-		ReloadGeoDB()
-	}()
-
-	err := extractTarGz(bytes.NewReader(buf.Bytes()))
+	err := extractTarGzTo(bytes.NewReader(buf.Bytes()), path)
 	if err != nil {
 		t.Fatalf("extractTarGz failed: %v", err)
 	}
 }
 
 func TestExtractTarGz_Errors(t *testing.T) {
+	path := t.TempDir() + "/GeoLite2-City.mmdb"
 	// Not a gzip
-	err := extractTarGz(bytes.NewReader([]byte("not a gzip")))
+	err := extractTarGzTo(bytes.NewReader([]byte("not a gzip")), path)
 	if err == nil {
 		t.Error("Expected error for invalid gzip")
 	}
@@ -607,7 +597,7 @@ func TestExtractTarGz_Errors(t *testing.T) {
 	gw := gzip.NewWriter(&buf)
 	_, _ = gw.Write([]byte("not a tar"))
 	_ = gw.Close()
-	err = extractTarGz(bytes.NewReader(buf.Bytes()))
+	err = extractTarGzTo(bytes.NewReader(buf.Bytes()), path)
 	if err == nil {
 		t.Error("Expected error for invalid tar")
 	}
@@ -620,7 +610,7 @@ func TestExtractTarGz_Errors(t *testing.T) {
 	_ = tw.WriteHeader(header)
 	_ = tw.Close()
 	_ = gw.Close()
-	err = extractTarGz(bytes.NewReader(buf.Bytes()))
+	err = extractTarGzTo(bytes.NewReader(buf.Bytes()), path)
 	if err == nil || err.Error() != "mmdb file not found in archive" {
 		t.Errorf("Expected 'mmdb file not found' error, got %v", err)
 	}

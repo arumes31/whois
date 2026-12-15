@@ -749,6 +749,13 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				return
 			}
 			defer releaseService()
+			// Share the /scan pool so WebSocket scans cannot multiply the per-scan worker pool.
+			select {
+			case h.scanSem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-h.scanSem }()
 			sendLog("Starting port scan on " + target)
 			portList, parseErr := service.ParsePortSpec(cfg.Ports, h.scanOptions.MaxPorts)
 			if parseErr != nil {

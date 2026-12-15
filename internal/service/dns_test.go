@@ -148,9 +148,10 @@ func TestDNSService_DiscoverSubdomains(t *testing.T) {
 
 	addr := startMockDNSServer(t, handler, "udp")
 	s := NewDNSService(addr, "")
-	res := s.DiscoverSubdomains(context.Background(), "example.com", []string{"www"})
+	var found atomic.Int32
+	_ = s.DiscoverSubdomainsStream(context.Background(), "example.com", []string{"www"}, func(string, map[string][]string) { found.Add(1) })
 
-	if len(res) == 0 {
+	if found.Load() == 0 {
 		t.Error("Expected to find www subdomain")
 	}
 }
@@ -704,4 +705,23 @@ func TestDNSServiceTraceRejectsNonPublicGlue(t *testing.T) {
 		}
 	}
 	t.Fatalf("Trace did not report rejected private glue: %v", results)
+}
+
+func TestDNSService_Trace_GlueMatchesCaseInsensitiveAAAA(t *testing.T) {
+	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		m.Ns = append(m.Ns, &dns.NS{Hdr: dns.RR_Header{Name: "example.com.", Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 3600}, Ns: "NS1.Example.COM."})
+		m.Extra = append(m.Extra, &dns.AAAA{Hdr: dns.RR_Header{Name: "ns1.example.com.", Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 3600}, AAAA: net.ParseIP("::1")})
+		_ = w.WriteMsg(m)
+	})
+	addr := startMockDNSServer(t, handler, "udp")
+	oldRoots := RootServers
+	RootServers = []string{addr}
+	defer func() { RootServers = oldRoots }()
+
+	results, _ := NewDNSService("", "").Trace(context.Background(), "example.com")
+	if !strings.Contains(strings.Join(results, "\n"), "Rejected non-public glue for NS1.Example.COM. (::1)") {
+		t.Fatalf("AAAA glue not matched: %v", results)
+	}
 }

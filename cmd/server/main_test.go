@@ -394,13 +394,13 @@ func TestNewServerSchemeHonorsConfiguredProxyTrust(t *testing.T) {
 }
 
 func TestTrustedProxyNetworksNormalizeBareAddresses(t *testing.T) {
-	networks := parseTrustedNetworks("127.0.0.1,0:0:0:0:0:0:0:1,192.0.2.0/24")
+	networks := config.ParseTrustedNetworks("127.0.0.1,0:0:0:0:0:0:0:1,192.0.2.0/24")
 	for _, address := range []string{"127.0.0.1", "::1", "192.0.2.10"} {
-		if !ipInNetworks(address, networks) {
+		if !config.IPInNetworks(address, networks) {
 			t.Errorf("expected %s to match a trusted network", address)
 		}
 	}
-	if ipInNetworks("198.51.100.10", networks) {
+	if config.IPInNetworks("198.51.100.10", networks) {
 		t.Error("unexpected match for an untrusted address")
 	}
 }

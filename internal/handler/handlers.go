@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,6 +102,10 @@ type Handler struct {
 	maxWSPerIP  int
 	wsWG        sync.WaitGroup
 	wsClosing   bool
+
+	entraDiscMu sync.Mutex
+	entraDisc   entraDiscovery
+	entraDiscAt time.Time
 }
 
 func NewHandler(storage *storage.Storage, cfg *config.Config) *Handler {
@@ -291,24 +294,7 @@ func requestFromTrustedProxy(r *http.Request, cfg *config.Config) bool {
 	if err != nil {
 		host = strings.Trim(r.RemoteAddr, "[]")
 	}
-	peer := net.ParseIP(host)
-	if peer == nil {
-		return false
-	}
-
-	for _, entry := range strings.Split(cfg.TrustedProxies, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		if trustedIP := net.ParseIP(entry); trustedIP != nil && trustedIP.Equal(peer) {
-			return true
-		}
-		if _, network, parseErr := net.ParseCIDR(entry); parseErr == nil && network.Contains(peer) {
-			return true
-		}
-	}
-	return false
+	return config.IPInNetworks(host, config.ParseTrustedNetworks(cfg.TrustedProxies))
 }
 
 // Close terminates hijacked WebSocket connections that net/http shutdown does
@@ -369,7 +355,7 @@ func (h *Handler) ScanLoginRequired(next echo.HandlerFunc) echo.HandlerFunc {
 // unrevoked administrator session cookie.
 func (h *Handler) configSessionActive(c *echo.Context) (bool, error) {
 	sess, _ := c.Cookie("session_id")
-	if sess == nil || sess.Value == "" || !validateSessionToken(sess.Value, os.Getenv("SECRET_KEY")) {
+	if sess == nil || sess.Value == "" || !validateSessionToken(sess.Value, h.AppConfig.SecretKey) {
 		return false, nil
 	}
 	return h.Storage.ConfigSessionActive(c.Request().Context(), sess.Value)
@@ -847,7 +833,7 @@ func (h *Handler) MacLookup(c *echo.Context) error {
 
 // startConfigSession issues a revocable administrator session cookie.
 func (h *Handler) startConfigSession(c *echo.Context) error {
-	token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
+	token, err := generateSessionToken(h.AppConfig.SecretKey)
 	if err != nil {
 		utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))
 		return echo.NewHTTPError(http.StatusInternalServerError, "Unable to create session")
@@ -895,12 +881,14 @@ func (h *Handler) Login(c *echo.Context) error {
 
 	if c.Request().Method == http.MethodPost {
 		ctx := c.Request().Context()
-		failures, err := h.Storage.LoginFailures(ctx, realIP)
+		// Count the attempt before comparing, so concurrent attempts cannot
+		// all pass a stale check; a successful login clears the counter.
+		failures, err := h.Storage.RecordLoginFailure(ctx, realIP, loginFailureWindow, maxLoginFailures)
 		if err != nil {
 			// The route-local rate limiter still bounds attempts without Redis.
-			utils.Log.Warn("failed to load login failure count", utils.Field("ip", realIP), utils.Field("error", err.Error()))
+			utils.Log.Warn("failed to record login attempt", utils.Field("ip", realIP), utils.Field("error", err.Error()))
 		}
-		if failures >= maxLoginFailures {
+		if failures > maxLoginFailures {
 			utils.Log.Warn("configuration login refused after repeated failures", utils.Field("ip", realIP), utils.Field("failures", failures))
 			c.Response().Header().Set("Retry-After", strconv.Itoa(int(loginFailureWindow.Seconds())))
 			pageData["error"] = "Too many failed attempts. Try again later."
@@ -910,8 +898,8 @@ func (h *Handler) Login(c *echo.Context) error {
 		user := c.FormValue("username")
 		pass := c.FormValue("password")
 
-		envUser := os.Getenv("CONFIG_USER")
-		envPass := os.Getenv("CONFIG_PASS")
+		envUser := h.AppConfig.ConfigUser
+		envPass := h.AppConfig.ConfigPass
 
 		if user != "" && envUser != "" && pass != "" && envPass != "" &&
 			subtle.ConstantTimeCompare([]byte(user), []byte(envUser)) == 1 &&
@@ -923,10 +911,6 @@ func (h *Handler) Login(c *echo.Context) error {
 				utils.Log.Warn("failed to reset login failure count", utils.Field("ip", realIP), utils.Field("error", err.Error()))
 			}
 			return c.Redirect(http.StatusFound, "/config")
-		}
-		failures, err = h.Storage.RecordLoginFailure(ctx, realIP, loginFailureWindow, maxLoginFailures)
-		if err != nil {
-			utils.Log.Warn("failed to record login failure", utils.Field("ip", realIP), utils.Field("error", err.Error()))
 		}
 		utils.Log.Warn("failed configuration login", utils.Field("ip", realIP), utils.Field("failures", failures))
 		pageData["error"] = "Invalid credentials"
@@ -1061,11 +1045,8 @@ func (h *Handler) Metrics(next echo.HandlerFunc) echo.HandlerFunc {
 		ctx := c.Request().Context()
 		key := "metrics_throttle:" + clientIP
 
-		count, err := h.Storage.Client.Incr(ctx, key).Result()
+		count, err := h.Storage.IncrWithExpiry(ctx, key, time.Minute)
 		if err == nil {
-			if count == 1 {
-				h.Storage.Client.Expire(ctx, key, time.Minute)
-			}
 
 			// If more than 5 requests in a minute, start slowing down
 			if count > 5 {

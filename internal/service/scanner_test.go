@@ -23,7 +23,7 @@ func TestScanPorts(t *testing.T) {
 	// Scan localhost (assuming common ports might be closed/open)
 	// We'll scan a known open port if possible, but 127.0.0.1 is safe.
 	ports := []int{80, 443}
-	res := ScanPorts(context.Background(), "127.0.0.1", ports)
+	res := ScanPortsStream(context.Background(), "127.0.0.1", ports, nil)
 
 	if res.Elapsed < 0 {
 		t.Errorf("Elapsed time should be non-negative")
@@ -57,7 +57,7 @@ func TestScanPorts_Open(t *testing.T) {
 		}
 	}()
 
-	res := ScanPorts(context.Background(), host, []int{port})
+	res := ScanPortsStream(context.Background(), host, []int{port}, nil)
 	if _, ok := res.Open[port]; !ok {
 		t.Errorf("Expected port %d to be open", port)
 	}

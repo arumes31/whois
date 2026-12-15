@@ -104,14 +104,10 @@ func IsValidTarget(target string) bool {
 	return addressAllowed(meta)
 }
 
-func IsValidMAC(mac string) bool {
-	_, err := net.ParseMAC(mac)
-	return err == nil
-}
-
 func IsTrustedIP(remoteAddr string, trustedList string) bool {
 	clientIP := net.ParseIP(remoteAddr)
-	if clientIP == nil {
+	clientAddr, err := netip.ParseAddr(remoteAddr)
+	if clientIP == nil || err != nil {
 		return false
 	}
 
@@ -128,7 +124,7 @@ func IsTrustedIP(remoteAddr string, trustedList string) bool {
 				return true
 			}
 		} else {
-			if item == remoteAddr {
+			if trusted, err := netip.ParseAddr(item); err == nil && trusted.Unmap() == clientAddr.Unmap() {
 				return true
 			}
 		}

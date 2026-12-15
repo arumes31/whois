@@ -10,6 +10,7 @@ import (
 	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func GetSSLInfo(ctx context.Context, target string) *model.SSLInfo {
 	}
 
 	conn, verified, verificationErr, err := openTLS(ctx, host, port, false, 0, 0)
-	if err != nil {
+	if isCertVerificationError(err) {
 		conn, _, _, err = openTLS(ctx, host, port, true, 0, 0)
 		verified = false
 	}
@@ -88,6 +89,10 @@ func openTLS(ctx context.Context, host, port string, insecure bool, minVersion, 
 		ServerName: host, InsecureSkipVerify: insecure, MinVersion: minVersion, MaxVersion: maxVersion,
 		NextProtos: []string{"h2", "http/1.1"},
 	}
+	if insecure {
+		// Probe-only connections offer every suite so weak-cipher detection can fire.
+		conf.CipherSuites = allCipherSuiteIDs()
+	}
 	conn := tls.Client(rawConn, conf)
 	handshakeCtx, cancel := context.WithTimeout(ctx, tlsTimeout)
 	defer cancel()
@@ -98,6 +103,25 @@ func openTLS(ctx context.Context, host, port string, insecure bool, minVersion, 
 	}
 	_ = rawConn.SetDeadline(time.Time{})
 	return conn, !insecure, "", nil
+}
+
+func allCipherSuiteIDs() []uint16 {
+	var ids []uint16
+	for _, suite := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+		ids = append(ids, suite.ID)
+	}
+	return ids
+}
+
+// isCertVerificationError reports whether err is a certificate validation
+// failure, the only case where an unverified retry is warranted.
+func isCertVerificationError(err error) bool {
+	var verifyErr *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostnameErr x509.HostnameError
+	var invalidErr x509.CertificateInvalidError
+	return errors.As(err, &verifyErr) || errors.As(err, &unknownAuthority) ||
+		errors.As(err, &hostnameErr) || errors.As(err, &invalidErr)
 }
 
 func certificateInfo(cert *x509.Certificate) model.CertificateInfo {

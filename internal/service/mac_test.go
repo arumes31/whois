@@ -204,7 +204,7 @@ func TestMACService(t *testing.T) {
 		_ = os.Remove(OUIPath)
 		defer func() { OUIPath = oldPath }()
 
-		_, err := localOUILookup("00:11:22")
+		_, err := LookupMacVendor(context.Background(), "00:11:22")
 		if err == nil {
 			t.Error("Expected error for missing file")
 		}
@@ -234,15 +234,15 @@ func TestMACService(t *testing.T) {
 		content := "001122     (base 16)    Local Test Vendor\n"
 		_ = os.WriteFile(OUIPath, []byte(content), 0644)
 
-		vendor, err := localOUILookup("00:11:22:33:44:55")
+		vendor, err := LookupMacVendor(context.Background(), "00:11:22:33:44:55")
 		if err != nil {
-			t.Fatalf("localOUILookup failed: %v", err)
+			t.Fatalf("LookupMacVendor failed: %v", err)
 		}
 		if vendor != "Local Test Vendor" {
 			t.Errorf("Expected Local Test Vendor, got %s", vendor)
 		}
 
-		vendor, _ = localOUILookup("FFFFFF")
+		vendor, _ = LookupMacVendor(context.Background(), "FFFFFF")
 		if vendor != "" {
 			t.Errorf("Expected empty vendor for unknown prefix, got %s", vendor)
 		}
@@ -256,7 +256,7 @@ func TestMACService(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := localOUILookup("00:11:22:33:44:55"); err == nil || !strings.Contains(err.Error(), "scan OUI database") {
+		if _, err := LookupMacVendor(context.Background(), "00:11:22:33:44:55"); err == nil || !strings.Contains(err.Error(), "scan OUI database") {
 			t.Fatalf("expected scanner error, got %v", err)
 		}
 	})
@@ -295,7 +295,7 @@ func TestDownloadOUIDoesNotBlockReaders(t *testing.T) {
 	}
 	lookupDone := make(chan lookupResult, 1)
 	go func() {
-		vendor, err := localOUILookup("00:11:22:33:44:55")
+		vendor, err := LookupMacVendor(context.Background(), "00:11:22:33:44:55")
 		lookupDone <- lookupResult{vendor: vendor, err: err}
 	}()
 	var result lookupResult

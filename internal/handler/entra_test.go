@@ -23,7 +23,6 @@ func fakeIDToken(claims map[string]any) string {
 }
 
 func TestEntraFlow(t *testing.T) {
-	t.Setenv("SECRET_KEY", strings.Repeat("k", 32))
 	var tokenClaims map[string]any
 	var gotVerifier string
 	mux := http.NewServeMux()
@@ -42,7 +41,7 @@ func TestEntraFlow(t *testing.T) {
 	if err := os.WriteFile(secretFile, []byte("s3cret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Entra: config.EntraConfig{Enabled: true, TenantID: "tid-1", ClientID: "client-1", SecretFile: secretFile,
+	cfg := &config.Config{SecretKey: strings.Repeat("k", 32), Entra: config.EntraConfig{Enabled: true, TenantID: "tid-1", ClientID: "client-1", SecretFile: secretFile,
 		RedirectURL: "http://app/auth/entra/callback", Scopes: "openid profile", AdminAppRole: "Whois.Admin", Authority: authority.URL}}
 	h := NewHandler(setupMiniredisStorage(t), cfg)
 	e := echo.New()

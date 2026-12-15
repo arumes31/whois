@@ -123,7 +123,7 @@ func TestMonitorServicePartialFailurePreservesHistory(t *testing.T) {
 		_ = w.WriteMsg(reply)
 	}), "udp")
 	store := setupMiniredisStorage(t)
-	monitor := NewMonitorService(store, resolver, "")
+	monitor := NewMonitorService(store, resolver, "", 0)
 	monitor.RunCheck(context.Background(), "history.example.test")
 	failAAAA.Store(true)
 	monitor.RunCheck(context.Background(), "history.example.test")
