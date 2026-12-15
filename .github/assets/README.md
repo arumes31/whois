@@ -16,7 +16,7 @@ Start the app (`docker compose up -d`), then record (1920×1080 by default; set 
 ```bash
 # Host networking reaches the loopback-only Compose port (Linux); the host UID keeps output files yours.
 # Docker Desktop: use --add-host=host.docker.internal:host-gateway and BASE=http://host.docker.internal:14400.
-docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -e BASE=http://127.0.0.1:14400 \
+docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -e BASE=http://127.0.0.1:14400 -e WIDTH -e HEIGHT \
   -v "$PWD/scripts:/rec" -w /rec mcr.microsoft.com/playwright:v1.66.0-noble \
   sh -c 'npm i -s --no-save playwright@1.66.0 && node record-demo.mjs'
 

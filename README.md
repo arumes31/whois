@@ -109,9 +109,11 @@ docker compose -f docker-compose.ghcr.yml up -d --no-build
 
 ```bash
 docker network create whois
-docker run -d --name whois-redis --network whois -v whois_redis:/data --restart unless-stopped redis:alpine
+set -a; . ./.env; set +a   # REDIS_PASSWORD must be set for both containers
+docker run -d --name whois-redis --network whois -v whois_redis:/data --restart unless-stopped \
+  redis:alpine redis-server --requirepass "$REDIS_PASSWORD"
 docker run -d --name whois --network whois -p 127.0.0.1:14400:5000 -v whois_data:/app/data \
-  --env-file .env -e REDIS_HOST=whois-redis --restart unless-stopped ghcr.io/arumes31/whois:latest
+  --env-file .env -e REDIS_HOST=whois-redis -e PORT=5000 --restart unless-stopped ghcr.io/arumes31/whois:latest
 ```
 
 </details>
