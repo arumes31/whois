@@ -6,7 +6,8 @@
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1200, height: 750 }, recordVideo: { dir: './video', size: { width: 1200, height: 750 } } });
+const size = { width: Number(process.env.WIDTH || 1920), height: Number(process.env.HEIGHT || 1080) };
+const ctx = await browser.newContext({ viewport: size, recordVideo: { dir: './video', size } });
 const page = await ctx.newPage();
 await page.goto(`${process.env.BASE || 'http://localhost:14400'}/`);
 await page.waitForTimeout(700);

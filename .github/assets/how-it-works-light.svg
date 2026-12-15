@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="260" viewBox="0 0 1280 260" role="img" aria-labelledby="t">
+<title id="t">How WHOIS works: enter a target, it is validated and resolved behind an SSRF guard, checks run in parallel, results stream to your browser</title>
+<defs>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#0f9d58" opacity="0.08"/></pattern>
+  <clipPath id="frame"><rect width="1280" height="260" rx="16"/></clipPath>
+  <style>
+    .flow { stroke-dasharray: 18 102; animation: flow 4s linear infinite; }
+    .f2 { animation-delay: -1.3s; } .f3 { animation-delay: -2.6s; }
+    .num { transform-box: fill-box; transform-origin: center; animation: pulse 6s ease-in-out infinite; }
+    .n2 { animation-delay: 1.5s; } .n3 { animation-delay: 3s; } .n4 { animation-delay: 4.5s; }
+    @keyframes flow { from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; } }
+    @keyframes pulse { 0%,30%,100% { transform: scale(1); } 15% { transform: scale(1.15); } }
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+</defs>
+<g clip-path="url(#frame)">
+  <rect width="1280" height="260" fill="#f3faf6"/>
+  <rect width="1280" height="260" fill="url(#dots)"/>
+  <rect x="0.5" y="0.5" width="1279" height="259" rx="16" fill="none" stroke="#0f9d58" stroke-opacity="0.35"/>
+  <g transform="translate(32 55)">
+    <rect width="250" height="150" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-opacity=".45"/>
+    <circle class="num n1" cx="40" cy="42" r="18" fill="none" stroke="#0f9d58" stroke-width="2.5"/>
+    <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#0f9d58">1</text>
+    <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#0b3d24">Enter a target</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">domain · IP · MAC</text>
+  </g>
+  <path d="M290 130H346" stroke="#0f9d58" stroke-opacity=".3" stroke-width="2"/>
+  <path class="flow f1" d="M290 130H346" pathLength="100" stroke="#0b3d24" stroke-width="3" stroke-linecap="round"/>
+  <path d="M339 124L346 130L339 136" fill="none" stroke="#0f9d58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(354 55)">
+    <rect width="250" height="150" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-opacity=".45"/>
+    <circle class="num n2" cx="40" cy="42" r="18" fill="none" stroke="#0f9d58" stroke-width="2.5"/>
+    <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#0f9d58">2</text>
+    <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#0b3d24">Validated &amp; resolved</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">SSRF guard</text>
+  </g>
+  <path d="M612 130H668" stroke="#0f9d58" stroke-opacity=".3" stroke-width="2"/>
+  <path class="flow f2" d="M612 130H668" pathLength="100" stroke="#0b3d24" stroke-width="3" stroke-linecap="round"/>
+  <path d="M661 124L668 130L661 136" fill="none" stroke="#0f9d58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(676 55)">
+    <rect width="250" height="150" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-opacity=".45"/>
+    <circle class="num n3" cx="40" cy="42" r="18" fill="none" stroke="#0f9d58" stroke-width="2.5"/>
+    <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#0f9d58">3</text>
+    <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#0b3d24">Checks run in parallel</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">DNS · RDAP · TLS · HTTP …</text>
+  </g>
+  <path d="M934 130H990" stroke="#0f9d58" stroke-opacity=".3" stroke-width="2"/>
+  <path class="flow f3" d="M934 130H990" pathLength="100" stroke="#0b3d24" stroke-width="3" stroke-linecap="round"/>
+  <path d="M983 124L990 130L983 136" fill="none" stroke="#0f9d58" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(998 55)">
+    <rect width="250" height="150" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-opacity=".45"/>
+    <circle class="num n4" cx="40" cy="42" r="18" fill="none" stroke="#0f9d58" stroke-width="2.5"/>
+    <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#0f9d58">4</text>
+    <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#0b3d24">Results stream live</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">to your browser</text>
+  </g>
+</g>
+</svg>
