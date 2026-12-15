@@ -37,7 +37,7 @@ docker compose logs -f web redis
 > [!WARNING]
 > The `whois_data` and `redis_data` named volumes contain downloaded lookup data and application history. Back them up before upgrades that remove or recreate volumes. `docker compose down` preserves them; `docker compose down --volumes` deletes them.
 
-Redis is bounded to 192 MiB with `allkeys-lru` eviction by default, below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
+Redis is bounded to 192 MiB with `volatile-lru` eviction by default (only keys with a TTL, such as caches, counters and DNS history, are evicted; the monitored-target list is kept), below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
 
 ## Reverse proxy (Nginx)
 

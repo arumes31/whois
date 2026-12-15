@@ -141,6 +141,7 @@ jobs:
           CONFIG_USER: ci-user
           CONFIG_PASS: ci-password-012345
           SECRET_KEY: ci-secret-key-0123456789abcdef
+          REDIS_PASSWORD: ci-redis-password-0123456789
           MAXMIND_LICENSE_KEY: unused-in-ci
           MAXMIND_ACCOUNT_ID: unused-in-ci
         run: |
