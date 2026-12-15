@@ -12,7 +12,7 @@ services:
     environment:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"
       PORT: "5000"
       CONFIG_USER: "${CONFIG_USER:?set CONFIG_USER in .env}"
       CONFIG_PASS: "${CONFIG_PASS:?set CONFIG_PASS in .env}"
@@ -109,13 +109,12 @@ services:
       - --maxmemory
       - "${REDIS_MAXMEMORY:-192mb}"
       - --maxmemory-policy
-      - "${REDIS_MAXMEMORY_POLICY:-allkeys-lru}"
-      # An empty value leaves Redis without AUTH for existing deployments.
-      # Set REDIS_PASSWORD in .env to require authentication on app-tier.
+      - "${REDIS_MAXMEMORY_POLICY:-volatile-lru}"
+      # Required: Compose refuses to start without it, so Redis never runs without AUTH.
       - --requirepass
-      - "${REDIS_PASSWORD:-}"
+      - "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"
     environment:
-      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"
     security_opt:
       - no-new-privileges:true
     cap_drop:

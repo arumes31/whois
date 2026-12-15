@@ -46,6 +46,9 @@ type wsTargetProfile struct {
 	QueryRestriction string `json:"query_restriction,omitempty"`
 }
 
+// portSnapshotInterval bounds how often a running port scan resends its open-port map.
+const portSnapshotInterval = 250 * time.Millisecond
+
 const (
 	maxWSMessageBytes   = 64 << 10
 	maxWSTargets        = 25
@@ -752,9 +755,13 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				sendDone("portscan")
 				return
 			}
+			if !acquireService() {
+				return
+			}
+			defer releaseService()
 			// Share the /scan pool so WebSocket scans cannot multiply the per-scan
-			// worker pool. Refuse instead of waiting, so a queued scan never holds
-			// the target and service slots other lookups need.
+			// worker pool. Try it only after the service slot, and refuse instead of
+			// waiting, so no scan slot is ever held by a queued request.
 			select {
 			case h.scanSem <- struct{}{}:
 			default:
@@ -766,25 +773,29 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 			var scanReleased sync.Once
 			releaseScan := func() { scanReleased.Do(func() { <-h.scanSem }) }
 			defer releaseScan()
-			if !acquireService() {
-				return
-			}
-			defer releaseService()
 			sendLog("Starting port scan on " + target)
 
 			results := make(map[int]string)
 			var pmu sync.Mutex
+			var lastSnapshot time.Time
 			scanResult := service.ScanPortsStreamWithOptions(ctx, target, portList, h.scanOptions, func(port int, banner string, err error) {
 				if err == nil {
 					pmu.Lock()
 					results[port] = banner
-					// Create a copy for sending to avoid race condition during Marshal
-					msgData := make(map[int]string)
-					for k, v := range results {
-						msgData[k] = v
+					// The client redraws from the full map, so send a copy at most every
+					// portSnapshotInterval; the final result below carries every port.
+					var msgData map[int]string
+					if time.Since(lastSnapshot) >= portSnapshotInterval {
+						lastSnapshot = time.Now()
+						msgData = make(map[int]string, len(results))
+						for k, v := range results {
+							msgData[k] = v
+						}
 					}
 					pmu.Unlock()
-					send("portscan", service.ScanResult{Open: msgData})
+					if msgData != nil {
+						send("portscan", service.ScanResult{Open: msgData})
+					}
 					sendLog("Port " + strconv.Itoa(port) + " is OPEN")
 				}
 			})

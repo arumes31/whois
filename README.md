@@ -68,7 +68,7 @@ One Go binary serves the UI, the API, `/ws` and `/mcp`. Each target fans out to 
 
 ```bash
 git clone https://github.com/arumes31/whois && cd whois
-cp .env.example .env   # then set CONFIG_USER, CONFIG_PASS and SECRET_KEY (openssl rand -hex 32)
+cp .env.example .env   # then set CONFIG_USER, CONFIG_PASS, SECRET_KEY and REDIS_PASSWORD (openssl rand -hex 32)
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
