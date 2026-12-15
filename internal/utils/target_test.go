@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -176,5 +177,25 @@ func TestNormalizeTargetRejectsOversizedInput(t *testing.T) {
 	}
 	if IsValidTarget("http://example.com/" + strings.Repeat("a", MaxTargetLength)) {
 		t.Fatal("oversized target passed IsValidTarget")
+	}
+}
+
+func TestDialResolvedTargetSplitsTimeoutAcrossAddresses(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	// 192.0.2.1 (TEST-NET-1) is unroutable, so without a per-address budget it
+	// would consume the whole timeout before the reachable loopback address.
+	addresses := []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}, {IP: net.ParseIP("127.0.0.1")}}
+	conn, ip, err := DialResolvedTarget(context.Background(), "tcp", addresses, port, 2*time.Second)
+	if err != nil {
+		t.Fatalf("second address starved: %v", err)
+	}
+	_ = conn.Close()
+	if ip != "127.0.0.1" {
+		t.Fatalf("connected to %s", ip)
 	}
 }

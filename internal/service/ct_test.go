@@ -272,3 +272,18 @@ func TestFetchCTSubdomains_Errors(t *testing.T) {
 	})
 
 }
+
+func TestFetchCTSubdomainsCaseInsensitive(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintln(w, `[{"dns_names":["API.Example.COM","api.example.com","*.WWW.example.com"]}]`)
+	}))
+	defer ts.Close()
+	originalCert := CertspotterURL
+	CertspotterURL = ts.URL
+	defer func() { CertspotterURL = originalCert }()
+
+	subs, err := FetchCTSubdomains(context.Background(), "example.com")
+	if err != nil || len(subs) != 2 || subs["api.example.com"] == nil || subs["www.example.com"] == nil {
+		t.Fatalf("subs = %v, err = %v", subs, err)
+	}
+}

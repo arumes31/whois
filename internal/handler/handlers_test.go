@@ -45,7 +45,6 @@ func init() {
 	service.RdapLookupFunc = func(_ context.Context, target string) (service.WhoisInfo, error) {
 		return service.WhoisInfo{Raw: "Domain Name: " + target + "\nRegistrar: MockReg", Registrar: "MockReg", Kind: "domain", Source: "rdap"}, nil
 	}
-	service.GeoAPIURL = "http://localhost:1/"
 }
 
 func setupTestEcho() (*echo.Echo, *utils.TemplateRegistry) {
@@ -122,10 +121,7 @@ func (c *failingSessionRedisClient) Del(ctx context.Context, keys ...string) *re
 }
 
 func TestLoginRedirectIsFixed(t *testing.T) {
-	t.Setenv("CONFIG_USER", "admin")
-	t.Setenv("CONFIG_PASS", "correct horse battery staple")
-	t.Setenv("SECRET_KEY", "test-session-signing-key")
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
 	for _, next := range []string{"/config", "https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)"} {
 		t.Run(next, func(t *testing.T) {
 			form := url.Values{"username": {"admin"}, "password": {"correct horse battery staple"}, "next": {next}}
@@ -143,12 +139,9 @@ func TestLoginRedirectIsFixed(t *testing.T) {
 }
 
 func TestLogoutRevokesSession(t *testing.T) {
-	t.Setenv("CONFIG_USER", "admin")
-	t.Setenv("CONFIG_PASS", "correct horse battery staple")
-	t.Setenv("SECRET_KEY", "test-session-signing-key")
 
 	e := echo.New()
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
 	form := url.Values{
 		"username": {"admin"},
 		"password": {"correct horse battery staple"},
@@ -202,14 +195,13 @@ func TestLogoutRevokesSession(t *testing.T) {
 
 func TestSignedButUnregisteredSessionIsRejected(t *testing.T) {
 	const secret = "test-session-signing-key"
-	t.Setenv("SECRET_KEY", secret)
 
 	token, err := generateSessionToken(secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := echo.New()
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{SecretKey: secret})
 	request := httptest.NewRequest(http.MethodGet, "/config", nil)
 	request.AddCookie(&http.Cookie{Name: "session_id", Value: token})
 	response := httptest.NewRecorder()
@@ -225,15 +217,12 @@ func TestSignedButUnregisteredSessionIsRejected(t *testing.T) {
 }
 
 func TestSessionLifecycleFailsClosedWhenRedisIsUnavailable(t *testing.T) {
-	t.Setenv("CONFIG_USER", "admin")
-	t.Setenv("CONFIG_PASS", "correct horse battery staple")
-	t.Setenv("SECRET_KEY", "test-session-signing-key")
 	backendErr := errors.New("redis unavailable")
 
 	t.Run("login", func(t *testing.T) {
 		store := setupMiniredisStorage(t)
 		store.Client = &failingSessionRedisClient{RedisClient: store.Client, setErr: backendErr}
-		h := NewHandler(store, &config.Config{})
+		h := NewHandler(store, &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
 		form := url.Values{"username": {"admin"}, "password": {"correct horse battery staple"}}
 		request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 		request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
@@ -247,8 +236,8 @@ func TestSessionLifecycleFailsClosedWhenRedisIsUnavailable(t *testing.T) {
 	t.Run("authorization", func(t *testing.T) {
 		store := setupMiniredisStorage(t)
 		store.Client = &failingSessionRedisClient{RedisClient: store.Client, getErr: backendErr}
-		h := NewHandler(store, &config.Config{})
-		token, err := generateSessionToken(os.Getenv("SECRET_KEY"))
+		h := NewHandler(store, &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
+		token, err := generateSessionToken(h.AppConfig.SecretKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +256,7 @@ func TestSessionLifecycleFailsClosedWhenRedisIsUnavailable(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		store := setupMiniredisStorage(t)
 		store.Client = &failingSessionRedisClient{RedisClient: store.Client, delErr: backendErr}
-		h := NewHandler(store, &config.Config{})
+		h := NewHandler(store, &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
 		request := httptest.NewRequest(http.MethodPost, "/logout", nil)
 		request.AddCookie(&http.Cookie{Name: "session_id", Value: "token"})
 		response := httptest.NewRecorder()
@@ -772,9 +761,7 @@ func TestHandlers(t *testing.T) {
 	})
 
 	t.Run("Login POST Success", func(t *testing.T) {
-		_ = os.Setenv("CONFIG_USER", "admin")
-		_ = os.Setenv("CONFIG_PASS", "pass")
-		_ = os.Setenv("SECRET_KEY", "testkey")
+		h.AppConfig.ConfigUser, h.AppConfig.ConfigPass, h.AppConfig.SecretKey = "admin", "pass", "testkey"
 		f := url.Values{}
 		f.Add("username", "admin")
 		f.Add("password", "pass")
@@ -1069,7 +1056,7 @@ func TestHandlers(t *testing.T) {
 
 	t.Run("LoginRequired Logic Exhaustive", func(t *testing.T) {
 		mw := h.LoginRequired(func(c *echo.Context) error { return c.String(200, "ok") })
-		_ = os.Setenv("SECRET_KEY", "test")
+		h.AppConfig.SecretKey = "test"
 
 		// Compute the expected HMAC-SHA256 session token
 		expected, err := generateSessionToken("test")
@@ -1330,12 +1317,9 @@ func TestHandlers(t *testing.T) {
 }
 
 func TestLoginRefusesClientAfterRepeatedFailures(t *testing.T) {
-	t.Setenv("CONFIG_USER", "admin")
-	t.Setenv("CONFIG_PASS", "correct horse battery staple")
-	t.Setenv("SECRET_KEY", "test-session-signing-key")
 	e, _ := setupTestEcho()
 	store := setupMiniredisStorage(t)
-	h := NewHandler(store, &config.Config{})
+	h := NewHandler(store, &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
 	attempt := func(pass string) *httptest.ResponseRecorder {
 		form := url.Values{"username": {"admin"}, "password": {pass}}
 		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
@@ -1374,10 +1358,9 @@ func TestLoginRefusesClientAfterRepeatedFailures(t *testing.T) {
 }
 
 func TestScanLoginRequiredIsOptIn(t *testing.T) {
-	t.Setenv("SECRET_KEY", "test-session-signing-key")
 	e, _ := setupTestEcho()
 	for _, required := range []bool{false, true} {
-		h := NewHandler(setupMiniredisStorage(t), &config.Config{ScansRequireLogin: required})
+		h := NewHandler(setupMiniredisStorage(t), &config.Config{ScansRequireLogin: required, SecretKey: "test-session-signing-key"})
 		req := httptest.NewRequest(http.MethodGet, "/scanner", nil)
 		rec := httptest.NewRecorder()
 		if err := h.ScanLoginRequired(h.Scanner)(e.NewContext(req, rec)); err != nil {

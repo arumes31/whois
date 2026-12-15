@@ -132,17 +132,21 @@ func resolveWhoisServer(ctx context.Context, server string) ([]net.IPAddr, error
 	if err != nil {
 		return nil, err
 	}
+	return resolvePublicServer(ctx, host, "WHOIS")
+}
 
+// resolvePublicServer resolves host and rejects it unless every address is public.
+func resolvePublicServer(ctx context.Context, host, label string) ([]net.IPAddr, error) {
 	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("resolve WHOIS server: %w", err)
+		return nil, fmt.Errorf("resolve %s server: %w", label, err)
 	}
 	if len(addresses) == 0 {
-		return nil, fmt.Errorf("WHOIS server resolved to no addresses")
+		return nil, fmt.Errorf("%s server resolved to no addresses", label)
 	}
 	for _, address := range addresses {
 		if !utils.IsPublicIP(address.IP) {
-			return nil, fmt.Errorf("WHOIS server resolves to a non-public address")
+			return nil, fmt.Errorf("%s server resolves to a non-public address", label)
 		}
 	}
 	return addresses, nil
@@ -292,9 +296,8 @@ func Whois(ctx context.Context, target string) interface{} {
 				for _, line := range lines {
 					lowerLine := strings.ToLower(strings.TrimSpace(line))
 					if strings.HasPrefix(lowerLine, "whois:") || strings.HasPrefix(lowerLine, "refer:") {
-						rParts := strings.Split(line, ":")
-						if len(rParts) > 1 {
-							server := strings.TrimSpace(rParts[1])
+						if _, value, ok := strings.Cut(line, ":"); ok {
+							server := strings.TrimSpace(value)
 							if server != "" {
 								ianaResultRaw, ianaResultErr := callWhois(ctx, target, server)
 								if ianaResultErr == nil && !isErrorResponse(ianaResultRaw) {
@@ -319,26 +322,6 @@ func Whois(ctx context.Context, target string) interface{} {
 	}
 	if isErrorResponse(raw) {
 		return "WHOIS error: no usable registration data returned by RDAP or WHOIS"
-	}
-
-	// Follow registrar referral if present in registry output
-	if strings.Contains(raw, "Registrar WHOIS Server:") {
-		lines := strings.Split(raw, "\n")
-		for _, line := range lines {
-			if strings.Contains(line, "Registrar WHOIS Server:") {
-				parts := strings.Split(line, ":")
-				if len(parts) > 1 {
-					refServer := strings.TrimSpace(parts[1])
-					if refServer != "" {
-						refRaw, refErr := callWhois(ctx, target, refServer)
-						if refErr == nil && len(refRaw) > len(raw)/2 {
-							raw = refRaw
-						}
-						break
-					}
-				}
-			}
-		}
 	}
 
 	if ctx.Err() != nil {
@@ -611,7 +594,7 @@ func safeRDAPHTTPClient() *http.Client {
 			if err != nil {
 				return nil, err
 			}
-			addresses, err := resolveRDAPServer(ctx, host)
+			addresses, err := resolvePublicServer(ctx, host, "RDAP")
 			if err != nil {
 				return nil, err
 			}
@@ -629,28 +612,12 @@ func safeRDAPHTTPClient() *http.Client {
 			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
 				return fmt.Errorf("RDAP redirect uses unsupported scheme")
 			}
-			if _, err := resolveRDAPServer(req.Context(), req.URL.Hostname()); err != nil {
+			if _, err := resolvePublicServer(req.Context(), req.URL.Hostname(), "RDAP"); err != nil {
 				return fmt.Errorf("unsafe RDAP redirect: %w", err)
 			}
 			return nil
 		},
 	}
-}
-
-func resolveRDAPServer(ctx context.Context, host string) ([]net.IPAddr, error) {
-	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return nil, fmt.Errorf("resolve RDAP server: %w", err)
-	}
-	if len(addresses) == 0 {
-		return nil, fmt.Errorf("RDAP server resolved to no addresses")
-	}
-	for _, address := range addresses {
-		if !utils.IsPublicIP(address.IP) {
-			return nil, fmt.Errorf("RDAP server resolves to a non-public address")
-		}
-	}
-	return addresses, nil
 }
 
 type boundedRoundTripper struct {

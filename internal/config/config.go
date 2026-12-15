@@ -307,3 +307,40 @@ func getEnvBool(key string, fallback bool) bool {
 	}
 	return fallback
 }
+
+// ParseTrustedNetworks parses comma-separated IPs and CIDRs; a bare IP becomes
+// a single-host range. Invalid entries are skipped (LoadConfig rejects them).
+func ParseTrustedNetworks(entries string) []*net.IPNet {
+	networks := make([]*net.IPNet, 0)
+	for _, entry := range strings.Split(entries, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if !strings.Contains(entry, "/") {
+			if strings.Contains(entry, ":") {
+				entry += "/128"
+			} else {
+				entry += "/32"
+			}
+		}
+		if _, network, err := net.ParseCIDR(entry); err == nil {
+			networks = append(networks, network)
+		}
+	}
+	return networks
+}
+
+// IPInNetworks reports whether rawIP parses and lies in any of networks.
+func IPInNetworks(rawIP string, networks []*net.IPNet) bool {
+	ip := net.ParseIP(strings.TrimSpace(rawIP))
+	if ip == nil {
+		return false
+	}
+	for _, network := range networks {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}

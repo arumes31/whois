@@ -79,7 +79,7 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		time.Duration(cfg.DNSHistoryTTLHours)*time.Hour,
 	)
 	h := handler.NewHandler(store, cfg)
-	sched := service.NewScheduler(store, cfg.DNSServers, cfg.BootstrapDNS)
+	sched := service.NewScheduler(store, cfg.DNSServers, cfg.BootstrapDNS, cfg.DNSMaxAttempts)
 	appCtx, appCancel := context.WithCancel(context.Background())
 	var initializerWG sync.WaitGroup
 
@@ -108,7 +108,7 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 	e := echo.New()
 	e.IPExtractor = echo.ExtractIPDirect()
 	e.SchemeExtractor = echo.ExtractSchemeDirect()
-	trustedNetworks := parseTrustedNetworks(cfg.TrustedProxies)
+	trustedNetworks := config.ParseTrustedNetworks(cfg.TrustedProxies)
 	if cfg.TrustProxy || cfg.UseCloudflare {
 		trustOptions := []echo.TrustOption{
 			echo.TrustLoopback(false),
@@ -127,7 +127,7 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		baseExtractor := e.IPExtractor
 		e.IPExtractor = func(request *http.Request) string {
 			directIP := echo.ExtractIPDirect()(request)
-			if ipInNetworks(directIP, trustedNetworks) {
+			if config.IPInNetworks(directIP, trustedNetworks) {
 				if cloudflareIP := net.ParseIP(strings.TrimSpace(request.Header.Get("CF-Connecting-IP"))); cloudflareIP != nil {
 					return cloudflareIP.String()
 				}
@@ -392,40 +392,4 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 	}
 
 	return server, closeServer
-}
-
-func parseTrustedNetworks(entries string) []*net.IPNet {
-	networks := make([]*net.IPNet, 0)
-	for _, entry := range strings.Split(entries, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		if !strings.Contains(entry, "/") {
-			if strings.Contains(entry, ":") {
-				entry += "/128"
-			} else {
-				entry += "/32"
-			}
-		}
-		if _, network, err := net.ParseCIDR(entry); err == nil {
-			networks = append(networks, network)
-		} else {
-			utils.Log.Warn("ignoring invalid trusted proxy range", utils.Field("range", entry))
-		}
-	}
-	return networks
-}
-
-func ipInNetworks(rawIP string, networks []*net.IPNet) bool {
-	ip := net.ParseIP(strings.TrimSpace(rawIP))
-	if ip == nil {
-		return false
-	}
-	for _, network := range networks {
-		if network.Contains(ip) {
-			return true
-		}
-	}
-	return false
 }

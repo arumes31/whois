@@ -66,12 +66,14 @@ func GetHTTPInfo(ctx context.Context, target string) *model.HTTPInfo {
 	info.SecurityChecks, info.Security, info.Issues, info.Score = inspectHTTPSecurity(resp, probe.body)
 	info.Grade = gradeForScore(info.Score)
 	info.CORS = inspectCORS(resp.Header)
-	info.AllowedMethods = probeAllowedMethods(ctx, resp.Request.URL)
+	// Follow-up requests reuse the main probe's trust mode (self-signed fallback).
+	insecure := resp.TLS != nil && !probe.verified
+	info.AllowedMethods = probeAllowedMethods(ctx, resp.Request.URL, insecure)
 	base := resp.Request.URL
 	var robots string
-	info.RobotsTXT, robots = probeWellKnownBody(ctx, base, "/robots.txt")
-	info.SecurityTXT, _ = probeWellKnownBody(ctx, base, "/.well-known/security.txt")
-	info.Sitemap = ProbeSitemap(ctx, base, robots)
+	info.RobotsTXT, robots = probeWellKnownBody(ctx, base, "/robots.txt", insecure)
+	info.SecurityTXT, _ = probeWellKnownBody(ctx, base, "/.well-known/security.txt", insecure)
+	info.Sitemap = ProbeSitemap(ctx, base, robots, insecure)
 	info.WAF = DetectWAF(resp)
 	var generator string
 	info.Social, info.Links, generator = ParsePage(probe.body, base)
@@ -103,6 +105,10 @@ func probeHTTPTarget(
 	var probe *httpProbe
 	var err error
 	for _, candidate := range candidates {
+		// Skip verification only when the secure attempt failed on the certificate.
+		if candidate.insecure && !isCertVerificationError(err) {
+			continue
+		}
 		probeTarget := url.URL{Scheme: candidate.scheme, Host: hostPort}
 		probe, err = probeURL(ctx, probeTarget.String(), candidate.insecure)
 		if err == nil && probe != nil && probe.response != nil {
@@ -532,12 +538,12 @@ func inspectCORS(headers http.Header) string {
 	}
 }
 
-func probeAllowedMethods(ctx context.Context, base *url.URL) []string {
+func probeAllowedMethods(ctx context.Context, base *url.URL, insecure bool) []string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodOptions, base.String(), nil)
 	if err != nil {
 		return nil
 	}
-	transport := safeHTTPTransport(false)
+	transport := safeHTTPTransport(insecure)
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 4 * time.Second, Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)

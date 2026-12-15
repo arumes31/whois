@@ -17,10 +17,12 @@ type MonitorService struct {
 	DNS     DNSInterface
 }
 
-func NewMonitorService(s *storage.Storage, resolvers string, bootstrap string) *MonitorService {
+func NewMonitorService(s *storage.Storage, resolvers string, bootstrap string, dnsMaxAttempts int) *MonitorService {
+	dns := NewDNSService(resolvers, bootstrap)
+	dns.SetMaxAttempts(dnsMaxAttempts)
 	return &MonitorService{
 		Storage: s,
-		DNS:     NewDNSService(resolvers, bootstrap),
+		DNS:     dns,
 	}
 }
 
@@ -41,7 +43,7 @@ func (m *MonitorService) RunCheck(ctx context.Context, item string) {
 		utils.Log.Warn("scheduled DNS check incomplete; history not saved", utils.Field("item", item))
 		return
 	}
-	if err := m.Storage.AddDNSHistory(ctx, item, dnsResult); err != nil {
+	if err := m.Storage.AddMonitoredDNSHistory(ctx, item, dnsResult); err != nil {
 		utils.Log.Error("failed to store scheduled DNS result", utils.Field("item", item), utils.Field("error", err.Error()))
 		return
 	}

@@ -285,7 +285,3 @@ func isConnectionRefused(err error) bool {
 func ScanPortsStream(ctx context.Context, target string, ports []int, onResult func(port int, banner string, err error)) ScanResult {
 	return ScanPortsStreamWithOptions(ctx, target, ports, DefaultScanOptions(), onResult)
 }
-
-func ScanPorts(ctx context.Context, target string, ports []int) ScanResult {
-	return ScanPortsStream(ctx, target, ports, nil)
-}

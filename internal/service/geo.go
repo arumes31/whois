@@ -264,18 +264,6 @@ var GeoHTTPClient = newGeoHTTPClient()
 
 const maxGeoDBDownloadBytes = 150 * 1024 * 1024
 
-func DownloadGeoDB(url string) error {
-	geoMu.RLock()
-	client := GeoHTTPClient
-	path := geoPath
-	accountID := geoAccountID
-	licenseKey := geoLicenseKey
-	geoMu.RUnlock()
-	geoUpdateMu.Lock()
-	defer geoUpdateMu.Unlock()
-	return downloadGeoDB(context.Background(), url, path, client, accountID, licenseKey)
-}
-
 func downloadGeoDB(ctx context.Context, url, path string, client *http.Client, accountID, licenseKey string) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
@@ -347,15 +335,6 @@ func isTarGzDownload(rawURL string) bool {
 		strings.EqualFold(parsed.Query().Get("suffix"), "tar.gz")
 }
 
-func extractTarGz(r io.Reader) error {
-	geoMu.RLock()
-	path := geoPath
-	geoMu.RUnlock()
-	geoUpdateMu.Lock()
-	defer geoUpdateMu.Unlock()
-	return extractTarGzTo(r, path)
-}
-
 func extractTarGzTo(r io.Reader, path string) error {
 	gzr, err := gzip.NewReader(r)
 	if err != nil {
@@ -390,10 +369,6 @@ func extractTarGzTo(r io.Reader, path string) error {
 	}
 	return fmt.Errorf("mmdb file not found in archive")
 }
-
-// GeoAPIURL remains for source compatibility with older integrations. GeoIP
-// lookups are local-only and never send targets to this URL.
-var GeoAPIURL string
 
 func GetGeoInfo(ctx context.Context, target string) (*GeoInfo, error) {
 	return getGeoInfo(ctx, target, net.DefaultResolver.LookupIPAddr, lookupLocalGeo)

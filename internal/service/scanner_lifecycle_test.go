@@ -10,7 +10,7 @@ import (
 
 // TestScannerWorkerLifecycle verifies the scanner's worker pool and the peer
 // goroutines backing every in-flight connection have all exited when a caller
-// cancels and ScanPorts returns. This is deterministic leak coverage: every
+// cancels and ScanPortsStream returns. This is deterministic leak coverage: every
 // observed goroutine has an explicit completion signal instead of relying on a
 // timing-sensitive process-wide goroutine count.
 func TestScannerWorkerLifecycle(t *testing.T) {

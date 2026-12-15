@@ -374,23 +374,6 @@ func TestWhois_Mocked(t *testing.T) {
 		}
 	})
 
-	t.Run("Registrar Referral", func(t *testing.T) {
-		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
-			if len(query) == 0 {
-				return strings.Repeat("Long response prefix to bypass length check... ", 10) + "\nRegistrar WHOIS Server: whois.reg.test\nDomain Name: test.com", nil
-			}
-			if query[0] == "whois.reg.test" {
-				return strings.Repeat("Long response prefix to bypass length check... ", 10) + "\nDomain Name: test.com\nRegistrar: RegReg", nil
-			}
-			return "error", nil
-		}
-		res := Whois(context.Background(), "test.com")
-		info, ok := res.(WhoisInfo)
-		if !ok || info.Registrar != "RegReg" {
-			t.Errorf("Expected registrar referral to succeed, got %v", res)
-		}
-	})
-
 	t.Run("Filtering and Empty Lines", func(t *testing.T) {
 		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
 			return strings.Repeat("Long response prefix to bypass length check... ", 10) + "\n%\n#\n\nLine 1\n\nLine 2\n", nil
@@ -572,7 +555,7 @@ func TestRDAPRequestUsesCallerContextAndTargetKind(t *testing.T) {
 }
 
 func TestResolveRDAPServerRejectsPrivateAddress(t *testing.T) {
-	if _, err := resolveRDAPServer(context.Background(), "127.0.0.1"); err == nil {
+	if _, err := resolvePublicServer(context.Background(), "127.0.0.1", "RDAP"); err == nil {
 		t.Fatal("RDAP resolver accepted a private address")
 	}
 }

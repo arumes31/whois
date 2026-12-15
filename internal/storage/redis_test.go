@@ -432,29 +432,6 @@ func TestStorage_AddDNSHistoryRejectsUnencodableValueBeforeMutation(t *testing.T
 	}
 }
 
-func TestStorage_GetHistoryWithDiffsReturnsMalformedResultError(t *testing.T) {
-	s := setupMiniredis(t)
-	ctx := context.Background()
-	const target = "malformed-history.example"
-	entries := []model.HistoryEntry{
-		{Timestamp: "new", Result: "not-json"},
-		{Timestamp: "old", Result: `{"A":["192.0.2.1"]}`},
-	}
-	for _, entry := range entries {
-		encoded, err := json.Marshal(entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Client.RPush(ctx, "dns_history:"+target, encoded).Err(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, _, err := s.GetHistoryWithDiffs(ctx, target); err == nil {
-		t.Fatal("GetHistoryWithDiffs accepted malformed result JSON")
-	}
-}
-
 func TestStorage_DNSHistoryPersistsWhenTrackingFails(t *testing.T) {
 	s := setupMiniredis(t)
 	s.Client = &failingSAddClient{RedisClient: s.Client}
@@ -904,5 +881,56 @@ func TestRecordLoginFailureWindow(t *testing.T) {
 	}
 	if ttl := mr.TTL(key); ttl <= 0 {
 		t.Fatalf("missing TTL was not repaired: %v", ttl)
+	}
+}
+
+func TestStorage_MonitoredDNSHistoryBypassesCapacity(t *testing.T) {
+	s := setupMiniredis(t)
+	s.ConfigureDNSHistory(1, time.Hour)
+	ctx := context.Background()
+	if err := s.AddDNSHistory(ctx, "anon.example", map[string]string{"A": "203.0.113.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddDNSHistory(ctx, "other.example", map[string]string{"A": "203.0.113.2"}); !errors.Is(err, ErrDNSHistoryCapacity) {
+		t.Fatalf("anonymous write at capacity error = %v, want capacity error", err)
+	}
+	if err := s.AddMonitoredDNSHistory(ctx, "monitored.example", map[string]string{"A": "203.0.113.3"}); err != nil {
+		t.Fatalf("monitored write at capacity: %v", err)
+	}
+	if h, err := s.GetDNSHistory(ctx, "monitored.example"); err != nil || len(h) != 1 {
+		t.Fatalf("monitored history = %d entries, err %v", len(h), err)
+	}
+}
+
+func TestStorage_HistoryDiffsSkipInvalidEntry(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	key := dnsHistoryKeyPrefix + "bad.example"
+	for _, result := range []string{`{"A":["192.0.2.1"]}`, `not json`, `{"A":["192.0.2.2"]}`} {
+		entry, _ := json.Marshal(model.HistoryEntry{Timestamp: "t", Result: result})
+		if err := s.Client.LPush(ctx, key, entry).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, diffs, err := s.GetHistoryWithDiffs(ctx, "bad.example")
+	if err != nil {
+		t.Fatalf("one invalid entry failed the whole history: %v", err)
+	}
+	if len(entries) != 3 || len(diffs) != 2 {
+		t.Fatalf("got %d entries and %d diffs, want 3 and 2", len(entries), len(diffs))
+	}
+}
+
+func TestStorage_IncrWithExpirySetsTTL(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	for want := int64(1); want <= 2; want++ {
+		got, err := s.IncrWithExpiry(ctx, "metrics_throttle:x", time.Minute)
+		if err != nil || got != want {
+			t.Fatalf("IncrWithExpiry = %d, %v; want %d", got, err, want)
+		}
+	}
+	if ttl := s.Client.(*redis.Client).TTL(ctx, "metrics_throttle:x").Val(); ttl <= 0 || ttl > time.Minute {
+		t.Fatalf("ttl = %v, want (0, 1m]", ttl)
 	}
 }

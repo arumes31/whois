@@ -116,3 +116,20 @@ func TestCheckBlocklists(t *testing.T) {
 		t.Fatalf("blocked = %v", blocked)
 	}
 }
+
+func TestCheckBlocklistsLoopbackDomainNotBlocked(t *testing.T) {
+	loopback := func(_ context.Context, _, _ string) (int, []net.IP, error) {
+		return dns.RcodeSuccess, []net.IP{net.ParseIP("127.0.0.1")}, nil
+	}
+	for _, r := range checkBlocklists(context.Background(), "localtest.me", loopback) {
+		if r.Blocked {
+			t.Fatalf("%s flagged a domain whose real answer is loopback: %+v", r.Name, r)
+		}
+	}
+}
+
+func TestTruncateKeepsRunesWhole(t *testing.T) {
+	if got := truncate("aé", 2); got != "a…" {
+		t.Fatalf("truncate split a rune: %q", got)
+	}
+}
