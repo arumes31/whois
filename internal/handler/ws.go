@@ -745,18 +745,6 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
-				return
-			}
-			defer releaseService()
-			// Share the /scan pool so WebSocket scans cannot multiply the per-scan worker pool.
-			select {
-			case h.scanSem <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-h.scanSem }()
-			sendLog("Starting port scan on " + target)
 			portList, parseErr := service.ParsePortSpec(cfg.Ports, h.scanOptions.MaxPorts)
 			if parseErr != nil {
 				send("portscan", map[string]string{"error": parseErr.Error()})
@@ -764,6 +752,25 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				sendDone("portscan")
 				return
 			}
+			// Share the /scan pool so WebSocket scans cannot multiply the per-scan
+			// worker pool. Refuse instead of waiting, so a queued scan never holds
+			// the target and service slots other lookups need.
+			select {
+			case h.scanSem <- struct{}{}:
+			default:
+				send("portscan", map[string]string{"error": "Too many port scans running; try again shortly"})
+				sendLog("Port scan refused: scan pool busy")
+				sendDone("portscan")
+				return
+			}
+			var scanReleased sync.Once
+			releaseScan := func() { scanReleased.Do(func() { <-h.scanSem }) }
+			defer releaseScan()
+			if !acquireService() {
+				return
+			}
+			defer releaseService()
+			sendLog("Starting port scan on " + target)
 
 			results := make(map[int]string)
 			var pmu sync.Mutex
@@ -781,6 +788,7 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 					sendLog("Port " + strconv.Itoa(port) + " is OPEN")
 				}
 			})
+			releaseScan() // free scan capacity before final writes that a slow client can block
 			send("portscan", scanResult)
 			sendLog("Port scan completed for " + target)
 			sendDone("portscan")

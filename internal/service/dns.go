@@ -293,6 +293,13 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 
 		// Find next server in NS records
 		found := false
+		hasAGlue := false
+		for _, extra := range in.Extra {
+			if _, ok := extra.(*dns.A); ok {
+				hasAGlue = true
+				break
+			}
+		}
 		for _, ns := range in.Ns {
 			if n, ok := ns.(*dns.NS); ok {
 				// We need the IP of this NS. In a real trace we'd check Glue records (in.Extra)
@@ -307,7 +314,9 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 						nsIP = a.A.String()
 						break
 					}
-					if aaaa, ok := extra.(*dns.AAAA); ok && nsIP == "" {
+					// AAAA glue only when no NS in this referral has A glue, so an
+					// unreachable IPv6 path never hides a reachable IPv4 referral.
+					if aaaa, ok := extra.(*dns.AAAA); ok && nsIP == "" && !hasAGlue {
 						nsIP = aaaa.AAAA.String()
 					}
 				}

@@ -194,11 +194,12 @@ func (s *Storage) LoginFailures(ctx context.Context, clientIP string) (int64, er
 }
 
 // recordLoginFailureScript increments the counter and sets its expiry in one
-// step. The window restarts when the threshold is reached, so a lockout always
-// lasts a full window, and a key that somehow lost its TTL is repaired.
+// step. The window restarts once, when the threshold is first reached, so a
+// lockout lasts a full window that later refused attempts cannot extend; a key
+// that somehow lost its TTL is repaired.
 const recordLoginFailureScript = `
 local count = redis.call('INCR', KEYS[1])
-if count == 1 or count >= tonumber(ARGV[2]) or redis.call('PTTL', KEYS[1]) < 0 then
+if count == 1 or count == tonumber(ARGV[2]) or redis.call('PTTL', KEYS[1]) < 0 then
 	redis.call('PEXPIRE', KEYS[1], ARGV[1])
 end
 return count

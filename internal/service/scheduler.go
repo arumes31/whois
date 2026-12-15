@@ -55,7 +55,14 @@ func (s *Scheduler) RunMonitorJob() {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	// Only one replica runs the nightly job; the lock expires on its own.
+	items, err := s.Storage.GetMonitoredItems(ctx)
+	if err != nil {
+		utils.Log.Error("scheduler error getting items", utils.Field("error", err.Error()))
+		return
+	}
+
+	// Only one replica runs the nightly job; taken after the read so a replica
+	// that cannot load targets does not block a healthy one. Expires on its own.
 	acquired, err := s.Storage.Client.SetNX(ctx, monitorJobLockKey, randomLockID(), time.Hour).Result()
 	if err != nil {
 		utils.Log.Error("scheduler lock error", utils.Field("error", err.Error()))
@@ -63,12 +70,6 @@ func (s *Scheduler) RunMonitorJob() {
 	}
 	if !acquired {
 		utils.Log.Info("monitoring job already running on another replica")
-		return
-	}
-
-	items, err := s.Storage.GetMonitoredItems(ctx)
-	if err != nil {
-		utils.Log.Error("scheduler error getting items", utils.Field("error", err.Error()))
 		return
 	}
 

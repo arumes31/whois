@@ -91,15 +91,21 @@ const entraDiscoveryTTL = time.Hour
 // each sign-in does not fetch it twice from Microsoft.
 func (h *Handler) cachedEntraDiscovery(ctx context.Context, cfg config.EntraConfig) (entraDiscovery, error) {
 	h.entraDiscMu.Lock()
-	defer h.entraDiscMu.Unlock()
 	if !h.entraDiscAt.IsZero() && time.Since(h.entraDiscAt) < entraDiscoveryTTL {
-		return h.entraDisc, nil
+		d := h.entraDisc
+		h.entraDiscMu.Unlock()
+		return d, nil
 	}
+	h.entraDiscMu.Unlock()
+	// Fetch without the lock so a slow Microsoft endpoint never queues other
+	// sign-ins; concurrent misses may fetch twice, which is harmless.
 	d, err := entraDiscover(ctx, cfg)
 	if err != nil {
 		return d, err
 	}
+	h.entraDiscMu.Lock()
 	h.entraDisc, h.entraDiscAt = d, time.Now()
+	h.entraDiscMu.Unlock()
 	return d, nil
 }
 
