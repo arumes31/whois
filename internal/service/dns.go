@@ -293,11 +293,17 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 
 		// Find next server in NS records
 		found := false
+		// Usable A glue: public and owned by one of the referred nameservers.
 		hasAGlue := false
 		for _, extra := range in.Extra {
-			if _, ok := extra.(*dns.A); ok {
-				hasAGlue = true
-				break
+			a, ok := extra.(*dns.A)
+			if !ok || !utils.IsPublicIP(a.A) {
+				continue
+			}
+			for _, ns := range in.Ns {
+				if n, ok := ns.(*dns.NS); ok && strings.EqualFold(n.Ns, a.Header().Name) {
+					hasAGlue = true
+				}
 			}
 		}
 		for _, ns := range in.Ns {
