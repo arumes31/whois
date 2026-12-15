@@ -100,7 +100,7 @@ func fetchSubdomainCenter(ctx context.Context, domain string) (map[string]interf
 		if len(subdomains) >= maxCTSubdomains {
 			break
 		}
-		sub = strings.TrimSpace(sub)
+		sub = strings.ToLower(strings.TrimSpace(sub))
 		sub = strings.TrimPrefix(sub, "*.")
 		if sub != "" && sub != domain && strings.HasSuffix(sub, "."+domain) {
 			subdomains[sub] = map[string]interface{}{}
@@ -150,7 +150,7 @@ func fetchCertspotter(ctx context.Context, domain string) (map[string]interface{
 			if len(subdomains) >= maxCTSubdomains {
 				break
 			}
-			name = strings.TrimPrefix(name, "*.")
+			name = strings.TrimPrefix(strings.ToLower(name), "*.")
 			if name != domain && strings.HasSuffix(name, "."+domain) {
 				subdomains[name] = map[string]interface{}{}
 			}
@@ -199,7 +199,7 @@ func fetchCrtSh(ctx context.Context, domain string) (map[string]interface{}, err
 			if len(subdomains) >= maxCTSubdomains {
 				break
 			}
-			sub = strings.TrimSpace(sub)
+			sub = strings.ToLower(strings.TrimSpace(sub))
 			sub = strings.TrimPrefix(sub, "*.")
 			if sub != "" && sub != domain && strings.HasSuffix(sub, "."+domain) {
 				subdomains[sub] = map[string]interface{}{}

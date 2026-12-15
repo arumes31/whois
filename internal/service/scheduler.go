@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"sync"
 	"time"
 	"whois/internal/storage"
@@ -18,12 +20,12 @@ type Scheduler struct {
 	MaxConcurrency int
 }
 
-func NewScheduler(s *storage.Storage, resolvers string, bootstrap string) *Scheduler {
+func NewScheduler(s *storage.Storage, resolvers string, bootstrap string, dnsMaxAttempts int) *Scheduler {
 	c := cron.New()
 	return &Scheduler{
 		Cron:           c,
 		Storage:        s,
-		Monitor:        NewMonitorService(s, resolvers, bootstrap),
+		Monitor:        NewMonitorService(s, resolvers, bootstrap, dnsMaxAttempts),
 		JobTimeout:     10 * time.Minute,
 		MaxConcurrency: 4,
 	}
@@ -37,6 +39,14 @@ func (s *Scheduler) Start() {
 	utils.Log.Info("scheduler started")
 }
 
+const monitorJobLockKey = "monitor_job_lock"
+
+func randomLockID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func (s *Scheduler) RunMonitorJob() {
 	timeout := s.JobTimeout
 	if timeout <= 0 {
@@ -48,6 +58,18 @@ func (s *Scheduler) RunMonitorJob() {
 	items, err := s.Storage.GetMonitoredItems(ctx)
 	if err != nil {
 		utils.Log.Error("scheduler error getting items", utils.Field("error", err.Error()))
+		return
+	}
+
+	// Only one replica runs the nightly job; taken after the read so a replica
+	// that cannot load targets does not block a healthy one. Expires on its own.
+	acquired, err := s.Storage.Client.SetNX(ctx, monitorJobLockKey, randomLockID(), time.Hour).Result()
+	if err != nil {
+		utils.Log.Error("scheduler lock error", utils.Field("error", err.Error()))
+		return
+	}
+	if !acquired {
+		utils.Log.Info("monitoring job already running on another replica")
 		return
 	}
 

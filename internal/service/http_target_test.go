@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net/http"
@@ -73,9 +75,25 @@ func TestHTTPProbeTargetFallbackKeepsIPv6Authority(t *testing.T) {
 		calls = append(calls, fmt.Sprintf("%s insecure=%t", targetURL, insecure))
 		return nil, fmt.Errorf("fixture transport unavailable")
 	})
-	want := "https://[2001:4860:4860::8888] insecure=false\nhttps://[2001:4860:4860::8888] insecure=true\nhttp://[2001:4860:4860::8888] insecure=false"
+	want := "https://[2001:4860:4860::8888] insecure=false\nhttp://[2001:4860:4860::8888] insecure=false"
 	if err == nil || strings.Join(calls, "\n") != want {
 		t.Fatalf("fallback calls = %v, error = %v", calls, err)
+	}
+}
+
+func TestHTTPProbeTargetRetriesInsecureOnlyOnCertError(t *testing.T) {
+	t.Parallel()
+	profile := utils.NormalizeTarget("https://example.com")
+	var calls []bool
+	_, err := probeHTTPTarget(context.Background(), profile, func(_ context.Context, _ string, insecure bool) (*httpProbe, error) {
+		calls = append(calls, insecure)
+		if !insecure {
+			return nil, fmt.Errorf("get: %w", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}})
+		}
+		return &httpProbe{response: &http.Response{}}, nil
+	})
+	if err != nil || len(calls) != 2 || !calls[1] {
+		t.Fatalf("calls = %v, err = %v", calls, err)
 	}
 }
 

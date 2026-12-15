@@ -215,15 +215,6 @@ func LookupMacVendor(ctx context.Context, mac string) (string, error) {
 	return vendor, nil
 }
 
-func localOUILookup(mac string) (string, error) {
-	hardwareAddr, err := net.ParseMAC(mac)
-	if err != nil || len(hardwareAddr) < 3 {
-		return "", fmt.Errorf("invalid mac address format")
-	}
-	path := OUIPath
-	return localOUILookupAt(hardwareAddr, path)
-}
-
 func localOUILookupAt(hardwareAddr net.HardwareAddr, path string) (string, error) {
 	macFileMu.RLock()
 	defer macFileMu.RUnlock()

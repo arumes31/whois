@@ -85,6 +85,30 @@ func entraDiscover(ctx context.Context, cfg config.EntraConfig) (entraDiscovery,
 	return d, err
 }
 
+const entraDiscoveryTTL = time.Hour
+
+// cachedEntraDiscovery reuses the discovery document for entraDiscoveryTTL so
+// each sign-in does not fetch it twice from Microsoft.
+func (h *Handler) cachedEntraDiscovery(ctx context.Context, cfg config.EntraConfig) (entraDiscovery, error) {
+	h.entraDiscMu.Lock()
+	if !h.entraDiscAt.IsZero() && time.Since(h.entraDiscAt) < entraDiscoveryTTL {
+		d := h.entraDisc
+		h.entraDiscMu.Unlock()
+		return d, nil
+	}
+	h.entraDiscMu.Unlock()
+	// Fetch without the lock so a slow Microsoft endpoint never queues other
+	// sign-ins; concurrent misses may fetch twice, which is harmless.
+	d, err := entraDiscover(ctx, cfg)
+	if err != nil {
+		return d, err
+	}
+	h.entraDiscMu.Lock()
+	h.entraDisc, h.entraDiscAt = d, time.Now()
+	h.entraDiscMu.Unlock()
+	return d, nil
+}
+
 // EntraLogin starts the authorization code flow.
 func (h *Handler) EntraLogin(c *echo.Context) error {
 	cfg := h.AppConfig.Entra
@@ -92,7 +116,7 @@ func (h *Handler) EntraLogin(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/login")
 	}
 	ctx := c.Request().Context()
-	disc, err := entraDiscover(ctx, cfg)
+	disc, err := h.cachedEntraDiscovery(ctx, cfg)
 	if err != nil {
 		utils.Log.Error("entra discovery failed", utils.Field("error", err.Error()))
 		return echo.NewHTTPError(http.StatusBadGateway, "Microsoft sign-in is unavailable")
@@ -158,7 +182,7 @@ func (h *Handler) EntraCallback(c *echo.Context) error {
 		utils.Log.Error("entra client secret unreadable", utils.Field("error", err.Error()))
 		return refuse("client secret unreadable")
 	}
-	disc, err := entraDiscover(ctx, cfg)
+	disc, err := h.cachedEntraDiscovery(ctx, cfg)
 	if err != nil {
 		return refuse("discovery failed: " + err.Error())
 	}

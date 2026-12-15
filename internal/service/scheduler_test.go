@@ -31,21 +31,21 @@ func setupMiniredis(t *testing.T) *storage.Storage {
 func TestNewScheduler(t *testing.T) {
 	t.Parallel()
 	s := storage.NewStorage("localhost", "6379")
-	sched := NewScheduler(s, "", "")
+	sched := NewScheduler(s, "", "", 0)
 	if sched == nil {
 		t.Error("Failed to create scheduler")
 	}
 }
 
 func TestScheduler_Start(t *testing.T) {
-	sched := NewScheduler(nil, "", "")
+	sched := NewScheduler(nil, "", "", 0)
 	sched.Start()
 	sched.Cron.Stop()
 }
 
 func TestScheduler_RunMonitorJob(t *testing.T) {
 	s := setupMiniredis(t) // Need miniredis for storage
-	sched := NewScheduler(s, "", "")
+	sched := NewScheduler(s, "", "", 0)
 	dns := &monitorDNSStub{result: map[string]interface{}{"A": []string{"192.0.2.1"}}}
 	sched.Monitor.DNS = dns
 	sched.JobTimeout = time.Second
@@ -57,7 +57,8 @@ func TestScheduler_RunMonitorJob(t *testing.T) {
 	// Test with items
 	_ = s.AddMonitoredItem(context.Background(), "example.com")
 	_ = s.AddMonitoredItem(context.Background(), "example.com")
-	sched.RunMonitorJob() // blocks until all goroutines complete (wg.Wait inside)
+	_ = s.Client.Del(context.Background(), monitorJobLockKey) // the first run holds the replica lock
+	sched.RunMonitorJob()                                     // blocks until all goroutines complete (wg.Wait inside)
 	if dns.Calls() != 1 {
 		t.Fatalf("expected duplicate monitored targets to run once, got %d calls", dns.Calls())
 	}
@@ -72,7 +73,7 @@ func TestScheduler_RunMonitorJob(t *testing.T) {
 		DialTimeout: 10 * time.Millisecond,
 		ReadTimeout: 10 * time.Millisecond,
 	})}
-	schedBad := NewScheduler(badStorage, "", "")
+	schedBad := NewScheduler(badStorage, "", "", 0)
 	schedBad.JobTimeout = 50 * time.Millisecond
 	schedBad.RunMonitorJob()
 }
@@ -102,7 +103,7 @@ func (s *monitorDNSStub) Calls() int {
 
 func TestMonitorService_RunCheckFailureDoesNotStoreHistory(t *testing.T) {
 	store := setupMiniredis(t)
-	monitor := NewMonitorService(store, "", "")
+	monitor := NewMonitorService(store, "", "", 0)
 	monitor.DNS = &monitorDNSStub{err: errors.New("resolver unavailable")}
 
 	monitor.RunCheck(context.Background(), "example.com")
@@ -112,5 +113,19 @@ func TestMonitorService_RunCheckFailureDoesNotStoreHistory(t *testing.T) {
 	}
 	if len(history) != 0 {
 		t.Fatalf("failed DNS checks must not be stored as successful history: %#v", history)
+	}
+}
+
+func TestScheduler_RunMonitorJobSkipsWhenLockHeld(t *testing.T) {
+	s := setupMiniredis(t)
+	sched := NewScheduler(s, "", "", 0)
+	dns := &monitorDNSStub{result: map[string]interface{}{"A": []string{"192.0.2.1"}}}
+	sched.Monitor.DNS = dns
+	_ = s.AddMonitoredItem(context.Background(), "example.com")
+	_ = s.Client.Set(context.Background(), monitorJobLockKey, "other-replica", time.Hour).Err()
+
+	sched.RunMonitorJob()
+	if dns.Calls() != 0 {
+		t.Fatalf("job ran %d checks while another replica held the lock", dns.Calls())
 	}
 }

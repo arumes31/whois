@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -154,7 +155,7 @@ func checkBlocklists(ctx context.Context, domain string, query blockQueryFunc) [
 				parts := make([]string, len(ips))
 				for j, ip := range ips {
 					parts[j] = ip.String()
-					res.Blocked = res.Blocked || isBlockPage(ip)
+					res.Blocked = res.Blocked || (isBlockPage(ip) && !slices.ContainsFunc(refIPs, ip.Equal))
 				}
 				res.Answer = strings.Join(parts, ", ")
 			default:

@@ -179,18 +179,6 @@ func (s *DNSService) LookupType(ctx context.Context, target, recordType string, 
 	return dnsDetailValues(detail), err
 }
 
-// DiscoverSubdomains performs a brute-force search for common subdomains
-func (s *DNSService) DiscoverSubdomains(ctx context.Context, domain string, customSubs []string) map[string]interface{} {
-	results := make(map[string]interface{})
-	var mu sync.Mutex
-	_ = s.DiscoverSubdomainsStream(ctx, domain, customSubs, func(fqdn string, res map[string][]string) {
-		mu.Lock()
-		results[fqdn] = res
-		mu.Unlock()
-	})
-	return results
-}
-
 func (s *DNSService) DiscoverSubdomainsStream(ctx context.Context, domain string, customSubs []string, callback func(string, map[string][]string)) error {
 	subs := []string{
 		"www", "mail", "ftp", "webmail", "admin", "cpanel", "login", "secure",
@@ -305,6 +293,19 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 
 		// Find next server in NS records
 		found := false
+		// Usable A glue: public and owned by one of the referred nameservers.
+		hasAGlue := false
+		for _, extra := range in.Extra {
+			a, ok := extra.(*dns.A)
+			if !ok || !utils.IsPublicIP(a.A) {
+				continue
+			}
+			for _, ns := range in.Ns {
+				if n, ok := ns.(*dns.NS); ok && strings.EqualFold(n.Ns, a.Header().Name) {
+					hasAGlue = true
+				}
+			}
+		}
 		for _, ns := range in.Ns {
 			if n, ok := ns.(*dns.NS); ok {
 				// We need the IP of this NS. In a real trace we'd check Glue records (in.Extra)
@@ -312,9 +313,17 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 				nsName := n.Ns
 				nsIP := ""
 				for _, extra := range in.Extra {
-					if a, ok := extra.(*dns.A); ok && a.Header().Name == nsName {
+					if !strings.EqualFold(extra.Header().Name, nsName) {
+						continue
+					}
+					if a, ok := extra.(*dns.A); ok {
 						nsIP = a.A.String()
 						break
+					}
+					// AAAA glue only when no NS in this referral has A glue, so an
+					// unreachable IPv6 path never hides a reachable IPv4 referral.
+					if aaaa, ok := extra.(*dns.AAAA); ok && nsIP == "" && !hasAGlue {
+						nsIP = aaaa.AAAA.String()
 					}
 				}
 
@@ -323,7 +332,7 @@ func (s *DNSService) Trace(ctx context.Context, target string) ([]string, error)
 						results = append(results, fmt.Sprintf("Rejected non-public glue for %s (%s)", nsName, nsIP))
 						continue
 					}
-					nextServer = nsIP + ":53"
+					nextServer = net.JoinHostPort(nsIP, "53")
 					found = true
 					results = append(results, fmt.Sprintf("Following referral to %s (%s)", nsName, nsIP))
 					break

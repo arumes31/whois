@@ -41,6 +41,8 @@ type RedisClient interface {
 	SAdd(ctx context.Context, key string, members ...interface{}) *redis.IntCmd
 	SCard(ctx context.Context, key string) *redis.IntCmd
 	GetDel(ctx context.Context, key string) *redis.StringCmd
+	LLen(ctx context.Context, key string) *redis.IntCmd
+	SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) *redis.BoolCmd
 }
 
 type Storage struct {
@@ -89,10 +91,12 @@ local history_prefix = ARGV[3]
 local ttl_seconds = tonumber(ARGV[4])
 local entry = ARGV[5]
 local normalized_result = ARGV[6]
+local force = ARGV[7] == "1"
 
 if redis.call("SISMEMBER", targets_key, target) == 0 then
-    if redis.call("SCARD", targets_key) >= max_targets then
-        local members = redis.call("SMEMBERS", targets_key)
+    if not force and redis.call("SCARD", targets_key) >= max_targets then
+        -- Sweep a bounded random sample instead of the whole set on every capped write.
+        local members = redis.call("SRANDMEMBER", targets_key, 200)
         for _, member in ipairs(members) do
             if redis.call("EXISTS", history_prefix .. member) == 0 then
                 redis.call("SREM", targets_key, member)
@@ -190,11 +194,12 @@ func (s *Storage) LoginFailures(ctx context.Context, clientIP string) (int64, er
 }
 
 // recordLoginFailureScript increments the counter and sets its expiry in one
-// step. The window restarts when the threshold is reached, so a lockout always
-// lasts a full window, and a key that somehow lost its TTL is repaired.
+// step. The window restarts once, when the threshold is first reached, so a
+// lockout lasts a full window that later refused attempts cannot extend; a key
+// that somehow lost its TTL is repaired.
 const recordLoginFailureScript = `
 local count = redis.call('INCR', KEYS[1])
-if count == 1 or count >= tonumber(ARGV[2]) or redis.call('PTTL', KEYS[1]) < 0 then
+if count == 1 or count == tonumber(ARGV[2]) or redis.call('PTTL', KEYS[1]) < 0 then
 	redis.call('PEXPIRE', KEYS[1], ARGV[1])
 end
 return count
@@ -204,6 +209,20 @@ return count
 // starts with the first failure and restarts once maxFailures is reached.
 func (s *Storage) RecordLoginFailure(ctx context.Context, clientIP string, window time.Duration, maxFailures int64) (int64, error) {
 	return s.Client.Eval(ctx, recordLoginFailureScript, []string{loginFailureKeyPrefix + clientIP}, window.Milliseconds(), maxFailures).Int64()
+}
+
+const incrWithExpiryScript = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+	redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return count
+`
+
+// IncrWithExpiry increments a fixed-window counter and sets its expiry
+// atomically, so a failed EXPIRE cannot leave a counter that never resets.
+func (s *Storage) IncrWithExpiry(ctx context.Context, key string, window time.Duration) (int64, error) {
+	return s.Client.Eval(ctx, incrWithExpiryScript, []string{key}, window.Milliseconds()).Int64()
 }
 
 // ClearLoginFailures resets the failure counter after a successful login.
@@ -302,11 +321,11 @@ func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model
 
 		// Pretty print JSON for better diff
 		var currentObj, previousObj interface{}
-		if err := json.Unmarshal([]byte(currentRaw), &currentObj); err != nil {
-			return nil, nil, fmt.Errorf("decode current DNS history result: %w", err)
-		}
-		if err := json.Unmarshal([]byte(previousRaw), &previousObj); err != nil {
-			return nil, nil, fmt.Errorf("decode previous DNS history result: %w", err)
+		// Skip a pair with an invalid entry, like GetDNSHistory skips bad rows.
+		if json.Unmarshal([]byte(currentRaw), &currentObj) != nil || json.Unmarshal([]byte(previousRaw), &previousObj) != nil {
+			utils.Log.Warn("skipping undecodable DNS history result", utils.Field("item", item), utils.Field("index", i))
+			diffs = append(diffs, "Diff unavailable")
+			continue
 		}
 
 		// Normalize to reduce noise from reordered arrays
@@ -341,6 +360,16 @@ type HistoryMetadata struct {
 }
 
 func (s *Storage) AddDNSHistory(ctx context.Context, item string, result interface{}) error {
+	return s.addDNSHistory(ctx, item, result, false)
+}
+
+// AddMonitoredDNSHistory stores history for a monitored target. Monitored
+// targets bypass the target cap so anonymous lookups cannot starve them.
+func (s *Storage) AddMonitoredDNSHistory(ctx context.Context, item string, result interface{}) error {
+	return s.addDNSHistory(ctx, item, result, true)
+}
+
+func (s *Storage) addDNSHistory(ctx context.Context, item string, result interface{}, force bool) error {
 	// Normalize input data before saving to ensure consistent comparison
 	// Marshal and Unmarshal to ensure we have a generic interface{} structure to normalize
 	resBytes, err := json.Marshal(result)
@@ -368,10 +397,10 @@ func (s *Storage) AddDNSHistory(ctx context.Context, item string, result interfa
 	}
 
 	utils.Log.Info("redis history update", utils.Field("item", item))
-	return s.writeDNSHistory(ctx, item, string(entryBytes), resStr)
+	return s.writeDNSHistory(ctx, item, string(entryBytes), resStr, force)
 }
 
-func (s *Storage) writeDNSHistory(ctx context.Context, item, entry, normalizedResult string) error {
+func (s *Storage) writeDNSHistory(ctx context.Context, item, entry, normalizedResult string, force bool) error {
 	maxTargets := s.DNSHistoryMaxTargets
 	if maxTargets < 1 {
 		maxTargets = defaultDNSHistoryMaxTargets
@@ -390,6 +419,7 @@ func (s *Storage) writeDNSHistory(ctx context.Context, item, entry, normalizedRe
 		int64(ttl/time.Second),
 		entry,
 		normalizedResult,
+		force, // go-redis encodes bools as "1"/"0"
 	).Int()
 	if err != nil {
 		return fmt.Errorf("write DNS history: %w", err)
@@ -430,7 +460,7 @@ type SystemStats struct {
 }
 
 func (s *Storage) GetSystemStats(ctx context.Context) (SystemStats, error) {
-	monitored, err := s.GetMonitoredItems(ctx)
+	monitored, err := s.Client.LLen(ctx, "monitored_items").Result()
 	if err != nil {
 		return SystemStats{}, fmt.Errorf("read monitored items: %w", err)
 	}
@@ -442,9 +472,9 @@ func (s *Storage) GetSystemStats(ctx context.Context) (SystemStats, error) {
 		return SystemStats{}, fmt.Errorf("count DNS history targets: %w", err)
 	}
 
-	utils.Log.Debug("redis stats gathered", utils.Field("monitored", len(monitored)), utils.Field("history", historyCount))
+	utils.Log.Debug("redis stats gathered", utils.Field("monitored", monitored), utils.Field("history", historyCount))
 	return SystemStats{
-		MonitoredCount: len(monitored),
+		MonitoredCount: int(monitored),
 		HistoryCount:   historyCount,
 	}, nil
 }

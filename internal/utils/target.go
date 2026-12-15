@@ -405,12 +405,19 @@ func DialResolvedTarget(ctx context.Context, network string, addresses []net.IPA
 
 	dialer := &net.Dialer{}
 	var lastErr error
-	for _, address := range addresses {
+	for i, address := range addresses {
 		if err := dialCtx.Err(); err != nil {
 			lastErr = err
 			break
 		}
-		conn, dialErr := dialer.DialContext(dialCtx, network, net.JoinHostPort(address.IP.String(), port))
+		// Split the remaining time across the addresses left, like net.Dialer's
+		// partialDeadline, so one hanging address cannot starve the rest.
+		attemptCtx, attemptCancel := dialCtx, context.CancelFunc(func() {})
+		if deadline, ok := dialCtx.Deadline(); ok {
+			attemptCtx, attemptCancel = context.WithTimeout(dialCtx, time.Until(deadline)/time.Duration(len(addresses)-i))
+		}
+		conn, dialErr := dialer.DialContext(attemptCtx, network, net.JoinHostPort(address.IP.String(), port))
+		attemptCancel()
 		if dialErr == nil {
 			return conn, address.IP.String(), nil
 		}

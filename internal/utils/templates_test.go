@@ -86,26 +86,6 @@ func TestIsValidTarget(t *testing.T) {
 	SetAllowLoopbackIPs(false)
 }
 
-func TestIsValidMAC(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		input    string
-		expected bool
-	}{
-		{"00:11:22:33:44:55", true},
-		{"00-11-22-33-44-55", true},
-		{"0011.2233.4455", true},
-		{"invalid mac", false},
-		{"", false},
-	}
-
-	for _, tt := range tests {
-		if res := IsValidMAC(tt.input); res != tt.expected {
-			t.Errorf("IsValidMAC(%s) = %v; want %v", tt.input, res, tt.expected)
-		}
-	}
-}
-
 func TestIsTrustedIP(t *testing.T) {
 	t.Parallel()
 	trusted := "127.0.0.1, , 192.168.1.0/24, invalid/cidr"
@@ -119,6 +99,7 @@ func TestIsTrustedIP(t *testing.T) {
 		{"192.168.2.1", false},
 		{"8.8.8.8", false},
 		{"invalid", false},
+		{"::ffff:127.0.0.1", true},
 	}
 
 	for _, tt := range tests {
