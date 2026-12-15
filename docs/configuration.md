@@ -100,7 +100,7 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 | `REDIS_PORT` | Port of the Redis server | `6379` |
 | `REDIS_PASSWORD` | Redis AUTH password; Compose also applies it to the bundled Redis with `--requirepass` | Required by Compose |
 | `REDIS_MAXMEMORY` | Redis data-memory ceiling beneath the container limit | `192mb` |
-| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so monitored targets and DNS history survive | `volatile-lru` |
+| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so the monitored-target list survives (DNS history has a retention TTL and can still be evicted early) | `volatile-lru` |
 
 
 ## Diagnostic features
