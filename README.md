@@ -13,8 +13,8 @@
 </div>
 
 <div align="center">
-  <img src=".github/assets/demo.webp" alt="A scan of github.com: WHOIS, DNSSEC chain, DNS block lists, then the HTTP inspector with firewall, tech stack and social tags" width="100%">
-  <br><sub>A scan of <code>github.com</code>. <a href=".github/assets/demo.gif">GIF version</a> · regenerate with <a href="scripts/record-demo.mjs"><code>scripts/record-demo.mjs</code></a></sub>
+  <img src=".github/assets/demo.gif" alt="A scan of github.com at 1920×1080: WHOIS, DNSSEC chain, DNS block lists, then the HTTP inspector with firewall, tech stack and social tags" width="100%">
+  <br><sub>A scan of <code>github.com</code>, recorded at 1920×1080. <a href=".github/assets/demo.webp">Lighter WebP version</a> · regenerate with <a href="scripts/record-demo.mjs"><code>scripts/record-demo.mjs</code></a></sub>
 </div>
 
 <details>
@@ -36,6 +36,11 @@
 
 ## Features
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/features-dark.svg">
+  <img alt="Six feature cards: live lookups, DNS and DNSSEC, HTTP inspector, TLS score, monitoring and history, MCP for agents" src=".github/assets/features-light.svg" width="100%">
+</picture>
+
 | | Capability | Details |
 |---|---|---|
 | 🔍 | **Multi-vector lookup** | WHOIS/RDAP, DNS (A, AAAA, MX, NS, TXT, CAA, SPF, DMARC, DS, DNSKEY) with resolver evidence and TTLs, and local GeoIP. |
@@ -52,18 +57,10 @@
 
 ## How it works
 
-```mermaid
-graph LR
-    B((Browser)) -- WebSocket --> H[Echo handlers]
-    A((AI assistant)) -- MCP --> H
-    H --> S{{Service fan-out}}
-    S --> R[RDAP / WHOIS]
-    S --> D[DNS over HTTPS]
-    S --> T[TLS + HTTP probe]
-    S --> C[CT logs]
-    S --> P[Port scan]
-    H <--> Redis[(Redis)]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/how-it-works-dark.svg">
+  <img alt="Four steps: enter a target, it is validated and resolved behind an SSRF guard, checks run in parallel, results stream to your browser" src=".github/assets/how-it-works-light.svg" width="100%">
+</picture>
 
 One Go binary serves the UI, the API, `/ws` and `/mcp`. Each target fans out to parallel modules, and each result is pushed to the browser as soon as it is ready. Every outbound connection is resolved once, checked against the private/reserved IP policy and dialed by pinned address, so redirects and DNS rebinding cannot reach your internal network. Details: [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -107,6 +104,20 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d --no-build
 ```
 
+<details>
+<summary><code>docker run</code> alternative (without the Compose hardening)</summary>
+
+```bash
+docker network create whois
+set -a; . ./.env; set +a   # REDIS_PASSWORD must be set for both containers
+docker run -d --name whois-redis --network whois -v whois_redis:/data --restart unless-stopped \
+  redis:alpine redis-server --requirepass "$REDIS_PASSWORD"
+docker run -d --name whois --network whois -p 127.0.0.1:14400:5000 -v whois_data:/app/data \
+  --env-file .env -e REDIS_HOST=whois-redis -e PORT=5000 --restart unless-stopped ghcr.io/arumes31/whois:latest
+```
+
+</details>
+
 Compose publishes the app on `127.0.0.1:14400` only. Set `WHOIS_BIND_ADDRESS` when remote access is intentional, and put a TLS reverse proxy in front ([Nginx example](docs/operations.md#reverse-proxy-nginx)).
 
 **Tags**
@@ -127,6 +138,8 @@ Compose publishes the app on `127.0.0.1:14400` only. Set `WHOIS_BIND_ADDRESS` wh
 - **Compose refuses to start:** `CONFIG_USER`, `CONFIG_PASS` and `SECRET_KEY` must be set in `.env`; production also rejects placeholder values.
 - **WebSocket stays disconnected behind a proxy:** forward the `Upgrade`/`Connection` headers and set `ALLOWED_DOMAIN` ([docs/operations.md](docs/operations.md#reverse-proxy-nginx)).
 - **`/readyz` returns 503:** Redis is unreachable; check `docker compose logs -f redis`.
+- **`denied` on pull:** the package is public; run `docker logout ghcr.io` to drop stale credentials.
+- **Volume permission errors:** the app runs as UID 100; a bind mount instead of the named volume needs `chown -R 100:101 <dir>`.
 - **Logs:** `docker compose -f docker-compose.ghcr.yml logs -f web`.
 
 </details>

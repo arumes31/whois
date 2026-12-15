@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="t">
+<title id="t">WHOIS features: live lookups, DNS and DNSSEC, HTTP inspector, TLS score, monitoring and history, MCP for agents</title>
+<defs>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#24e98f" opacity="0.06"/></pattern>
+  <clipPath id="frame"><rect width="1280" height="520" rx="16"/></clipPath>
+  <style>
+    .a { transform-box: fill-box; transform-origin: center; }
+    .pulse { animation: pulse 4s ease-in-out infinite; }
+    .spin { animation: spin 12s linear infinite; }
+    .lift { animation: lift 6s ease-in-out infinite; }
+    .draw { stroke-dasharray: 100; animation: draw 8s ease-in-out infinite; }
+    .a { animation-delay: var(--d); } .a.d1 { animation-delay: calc(var(--d) + .6s); } .a.d2 { animation-delay: calc(var(--d) + 1.2s); }
+    @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes lift { 0%,70%,100% { transform: translateY(0); } 80% { transform: translateY(-3px); } }
+    @keyframes draw { 0%,60%,100% { stroke-dashoffset: 0; } 70% { stroke-dashoffset: 100; } }
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+</defs>
+<g clip-path="url(#frame)">
+  <rect width="1280" height="520" fill="#050806"/>
+  <rect width="1280" height="520" fill="url(#dots)"/>
+  <rect x="0.5" y="0.5" width="1279" height="519" rx="16" fill="none" stroke="#24e98f" stroke-opacity="0.35"/>
+  <g transform="translate(40 36)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:0.0s">
+      <g class="a pulse"><circle cx="20" cy="20" r="12"/><path d="M29 29l11 11"/></g>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">Live lookups</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Streamed over WebSocket as checks finish.</text>
+  </g>
+  <g transform="translate(448 36)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:0.5s">
+      <path class="a draw" pathLength="100" d="M24 4l16 6v12c0 10-7 18-16 22C15 40 8 32 8 22V10z"/><path d="M17 24l5 5 9-10"/>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">DNS + DNSSEC</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Records, chain of trust, trace and block lists.</text>
+  </g>
+  <g transform="translate(856 36)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:1.0s">
+      <circle cx="24" cy="24" r="14"/><ellipse cx="24" cy="24" rx="6" ry="14"/><path d="M10 24h28"/><circle class="a spin" cx="24" cy="24" r="21" stroke-dasharray="6 7"/>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">HTTP inspector</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Headers, WAF, tech stack, sitemap.</text>
+  </g>
+  <g transform="translate(40 272)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:1.5s">
+      <path class="a lift" d="M16 22v-6a8 8 0 0 1 16 0v6"/><rect x="11" y="22" width="26" height="20" rx="3"/><path d="M24 30v5"/>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">TLS score</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Protocols, ciphers, certs graded A+ to F.</text>
+  </g>
+  <g transform="translate(448 272)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:2.0s">
+      <path d="M6 42h36M6 6v36"/><path class="a draw" pathLength="100" d="M10 34l8-10 7 6 9-14 6 5"/>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">Monitoring &amp; history</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Scheduled checks with DNS change diffs.</text>
+  </g>
+  <g transform="translate(856 272)">
+    <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>
+    <g transform="translate(32 32)" fill="none" stroke="#24e98f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="--d:2.5s">
+      <path d="M24 12v10M24 22L12 34M24 22l12 12"/><circle class="a pulse" cx="24" cy="9" r="5"/><circle class="a pulse d1" cx="10" cy="37" r="5"/><circle class="a pulse d2" cx="38" cy="37" r="5"/>
+    </g>
+    <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">MCP for agents</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Expose every lookup as tools for AI agents.</text>
+  </g>
+</g>
+</svg>
