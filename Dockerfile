@@ -7,7 +7,7 @@ COPY static ./static
 COPY templates ./templates
 RUN npm run build:assets && npm run assets:check
 
-FROM golang:1.27.5-alpine3.24@sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968 AS builder
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
