@@ -13,8 +13,8 @@
 </div>
 
 <div align="center">
-  <img src=".github/assets/demo.gif" alt="A scan of github.com at 1920×1080: WHOIS, DNSSEC chain, DNS block lists, then the HTTP inspector with firewall, tech stack and social tags" width="100%">
-  <br><sub>A scan of <code>github.com</code>, recorded at 1920×1080. <a href=".github/assets/demo.webp">Lighter WebP version</a> · regenerate with <a href="scripts/record-demo.mjs"><code>scripts/record-demo.mjs</code></a></sub>
+  <img src=".github/assets/demo.webp" alt="A scan of github.com at 1920×1080: WHOIS, DNSSEC chain, DNS block lists, then the HTTP inspector with firewall, tech stack and social tags" width="100%">
+  <br><sub>A scan of <code>github.com</code>, recorded at 1920×1080. regenerate with <a href="scripts/record-demo.mjs"><code>scripts/record-demo.mjs</code></a></sub>
 </div>
 
 <details>
@@ -99,7 +99,12 @@ volumes:
   whois_data:                     # downloaded GeoIP/OUI databases
 ```
 
+### Update an existing installation
+
+Back up the existing database and application volumes first. Keep the current `.env`; make sure `REDIS_PASSWORD` is set before running Compose. If Redis already uses a password, retain that value so both services continue to agree. Check the configuration without printing credentials:
+
 ```bash
+docker compose -f docker-compose.ghcr.yml config --quiet
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d --no-build
 ```
