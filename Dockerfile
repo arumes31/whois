@@ -27,6 +27,7 @@ ENV ENVIRONMENT=production
 RUN addgroup -S -g 101 whoisgroup \
     && adduser -S -D -H -u 100 -G whoisgroup whoisuser \
     && apk upgrade --no-cache \
+    && apk add --no-cache --upgrade 'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' \
     && apk add --no-cache tzdata ca-certificates traceroute iputils
 
 COPY --from=builder --chown=100:101 /out/whois-app ./whois-app
