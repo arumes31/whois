@@ -12,7 +12,7 @@ import (
 )
 
 func (s *DNSService) queryResolverDetailed(ctx context.Context, resolver, queryName string, qtype uint16) (detail model.DNSQueryDetail, err error) {
-	detail = model.DNSQueryDetail{QueryName: queryName, QueryType: dns.TypeToString[qtype], Status: "error", Resolver: resolver}
+	detail = model.DNSQueryDetail{QueryName: queryName, QueryType: dns.TypeToString[qtype], Status: "error", Resolver: resolverLabel(resolver)}
 	defer func() {
 		detail.ObservedAt = time.Now().UTC()
 		if err != nil {
@@ -27,12 +27,13 @@ func (s *DNSService) queryResolverDetailed(ctx context.Context, resolver, queryN
 		detail.Transport = "doh"
 		reply, err = s.dohQuery(ctx, resolver, message)
 	} else {
-		detail.Resolver, detail.Transport = dnsResolverAddress(resolver), "udp"
+		address := dnsResolverAddress(resolver)
+		detail.Resolver, detail.Transport = resolverLabel(address), "udp"
 		client := &dns.Client{Timeout: 5 * time.Second}
-		reply, err = exchangeDNSContext(ctx, client, message, detail.Resolver)
+		reply, err = exchangeDNSContext(ctx, client, message, address)
 		if err == nil && reply != nil && reply.Truncated {
 			client.Net, detail.Transport = "tcp", "tcp"
-			reply, err = exchangeDNSContext(ctx, client, message, detail.Resolver)
+			reply, err = exchangeDNSContext(ctx, client, message, address)
 		}
 	}
 	if err != nil {

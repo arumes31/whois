@@ -41,7 +41,7 @@ func GetSSLInfo(ctx context.Context, target string) *model.SSLInfo {
 		verified = false
 	}
 	if err != nil {
-		return &model.SSLInfo{Error: err.Error(), VerificationError: verificationErr}
+		return &model.SSLInfo{Error: utils.PublicError(err), VerificationError: verificationErr}
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -99,7 +99,7 @@ func openTLS(ctx context.Context, host, port string, insecure bool, minVersion, 
 	_ = rawConn.SetDeadline(time.Now().Add(tlsTimeout))
 	if err := conn.HandshakeContext(handshakeCtx); err != nil {
 		_ = rawConn.Close()
-		return nil, false, err.Error(), fmt.Errorf("tls handshake: %w", err)
+		return nil, false, utils.PublicError(err), fmt.Errorf("tls handshake: %w", err)
 	}
 	_ = rawConn.SetDeadline(time.Time{})
 	return conn, !insecure, "", nil

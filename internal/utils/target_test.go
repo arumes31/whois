@@ -118,7 +118,7 @@ func TestEnrichTargetBoundsReverseDNSLookups(t *testing.T) {
 	}
 }
 
-func TestEnrichTargetSkipsReverseDNSForBlockedAddresses(t *testing.T) {
+func TestEnrichTargetHidesBlockedAddresses(t *testing.T) {
 	var queried []string
 	resolver := &fakeTargetResolver{
 		addresses: []netip.Addr{netip.MustParseAddr("172.18.0.2"), netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("fd00::1")},
@@ -128,8 +128,12 @@ func TestEnrichTargetSkipsReverseDNSForBlockedAddresses(t *testing.T) {
 		},
 	}
 	got := enrichTarget(context.Background(), "example.test", resolver, time.Second)
-	if len(got.IPs) != 3 || len(queried) != 1 || queried[0] != "8.8.8.8" {
-		t.Fatalf("PTR queries = %v for %#v, want only 8.8.8.8", queried, got.IPs)
+	if len(got.IPs) != 1 || got.IPs[0].Address != "8.8.8.8" || !warningsContain(got.Warnings, "not shown") {
+		t.Fatalf("shown addresses = %#v, warnings %q; want only 8.8.8.8 and a note", got.IPs, got.Warnings)
+	}
+	enrichTarget(context.Background(), "172.18.0.2", resolver, time.Second)
+	if len(queried) != 1 || queried[0] != "8.8.8.8" {
+		t.Fatalf("PTR queries = %v, want only 8.8.8.8", queried)
 	}
 }
 

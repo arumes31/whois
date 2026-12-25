@@ -7,7 +7,7 @@ Compose binds port 14400 to `127.0.0.1` by default and runs both services with r
 > [!IMPORTANT]
 > Local Compose uses plain HTTP, so `.env.example` sets `SESSION_COOKIE_SECURE=false`. When the browser reaches the application through an HTTPS reverse proxy, set `SESSION_COOKIE_SECURE=true` so the browser never sends the administrator session cookie over plain HTTP. Plain HTTP administration should remain limited to a trusted loopback workstation.
 
-Configuration login attempts are limited to a burst of 5 per client IP, or per /64 network for IPv6 (refilling at 5 per minute), and a client is refused for 15 minutes after 10 failed logins. Failed attempts are logged with the client IP. Administrator sessions use signed cookies plus expiring Redis allowlist records. Logout deletes the server-side record, so a copied cookie cannot be replayed afterward. Configuration login and protected configuration routes fail closed with HTTP 503 when Redis is unavailable. Upgrading from a version with stateless sessions requires administrators to sign in again.
+Configuration login attempts are limited to a burst of 5 per client IP, or per /64 network for IPv6 (refilling at 5 per minute), and a client is refused for 15 minutes after 10 failed logins. Failed attempts are logged with the client IP. Administrator sessions use signed cookies plus a Redis allowlist record with an expiry time. Logout deletes the server-side record, so a copied cookie cannot be replayed afterward. Configuration login and protected configuration routes fail closed with HTTP 503 when Redis is unavailable. An upgrade that changes how sessions are stored requires administrators to sign in again; the changelog says so.
 
 ## Run the published GHCR image
 
@@ -37,7 +37,7 @@ docker compose logs -f web redis
 > [!WARNING]
 > The `whois_data` and `redis_data` named volumes contain downloaded lookup data and application history. Back them up before upgrades that remove or recreate volumes. `docker compose down` preserves them; `docker compose down --volumes` deletes them.
 
-Redis is bounded to 192 MiB with `volatile-lru` eviction by default (only keys with a TTL, such as caches, counters and DNS history, are evicted; the monitored-target list is kept), below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
+Redis is bounded to 192 MiB with `volatile-lru` eviction by default (only keys with a TTL, such as caches, counters and DNS history, are evicted; the monitored-target list and administrator sessions are kept), below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
 
 ## Reverse proxy (Nginx)
 
@@ -57,5 +57,7 @@ location / {
 }
 ```
 
-Leave `TRUST_PROXY=false` when port 14400 is reachable directly. Enable it only when clients cannot bypass the reverse proxy, and set `TRUSTED_PROXIES` to that proxy's exact IP/CIDR ranges. Forwarded client-IP headers affect access controls such as `/metrics`. Set `ALLOWED_DOMAIN` to the public hostname and keep `WS_SKIP_ORIGIN_CHECK=false`.
+Leave `TRUST_PROXY=false` when port 14400 is reachable directly. Enable it only when clients cannot bypass the reverse proxy, and set `TRUSTED_PROXIES` to that proxy's exact IP/CIDR ranges. Forwarded client-IP headers affect access controls such as `/metrics`. Set `ALLOWED_DOMAIN` to the public hostname and keep `WS_SKIP_ORIGIN_CHECK=false`. The proxy must pass the original `Host` header, as above, because requests for other domains are refused.
+
+Lookup, scan and connection limits count per client. Behind a proxy without `TRUST_PROXY=true`, all visitors count as one client and share one allowance.
 

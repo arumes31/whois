@@ -23,7 +23,7 @@ func Ping(ctx context.Context, target string, count int, callback func(string)) 
 	resolvedTarget, err := utils.ResolveValidatedTarget(ctx, target)
 	if err != nil {
 		err = fmt.Errorf("invalid or disallowed target for ping: %w", err)
-		callback("Error: " + err.Error())
+		callback("Error: " + utils.PublicError(err))
 		return err
 	}
 	target = resolvedTarget

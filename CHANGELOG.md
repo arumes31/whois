@@ -19,6 +19,9 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 ### Changed
 
+- **Breaking:** with `ALLOWED_DOMAIN` set, requests for any other domain get HTTP 403, so a reverse proxy has to pass the original `Host` header. IP addresses and names without a dot keep working (2026-12-25).
+- One client can use at most half of the lookup, service and scan slots, so bulk lookups of a single user run slower. The fixed limit of 4 lookups per WebSocket is gone (2026-12-25).
+- Administrators need to sign in again after this update, because sessions are stored in a new place (2026-12-25).
 - Rate limits, the login lockout and the WebSocket limit count an IPv6 /64 network as one client (2026-12-25).
 - The request log records paths without query strings (2026-12-25).
 - **Breaking:** Compose refuses to start without `REDIS_PASSWORD` (2026-12-15).
@@ -39,6 +42,11 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 ### Security
 
+- Cached lookups can no longer evict administrator sessions from Redis, results above 256 KiB are not cached, and a result is cached under the normalized target (2026-12-25).
+- Lookups of visitors no longer push the monitoring job's entries out of a target's DNS history (2026-12-25).
+- Error texts and DNS results no longer contain the addresses of internal resolvers, proxies and containers (2026-12-25).
+- Addresses that server policy blocks are no longer listed for a name that resolves to them (2026-12-25).
+- A bulk upload with more than 10,000 separators is refused before it is parsed (2026-12-25).
 - A malformed WHOIS reply can no longer stop the server (2026-12-25).
 - A history diff is no longer computed when its two snapshots together exceed 1000 lines, which limits the line-dependent memory cost of each diff (2026-12-25).
 - Response headers from remote servers are read up to a fixed size, and WHOIS replies of 1 MiB or more are refused (2026-12-25).

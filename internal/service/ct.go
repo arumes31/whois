@@ -36,7 +36,7 @@ func FetchCTSubdomains(ctx context.Context, domain string) (map[string]interface
 		return results, nil
 	}
 	if err != nil {
-		allErrors = append(allErrors, fmt.Sprintf("Certspotter: %v", err))
+		allErrors = append(allErrors, "Certspotter: "+utils.PublicError(err))
 	}
 
 	// 2. Fallback to crt.sh
@@ -45,7 +45,7 @@ func FetchCTSubdomains(ctx context.Context, domain string) (map[string]interface
 		return results, nil
 	}
 	if err != nil {
-		allErrors = append(allErrors, fmt.Sprintf("crt.sh: %v", err))
+		allErrors = append(allErrors, "crt.sh: "+utils.PublicError(err))
 	}
 
 	// 3. Fallback to Subdomain Center
@@ -54,7 +54,7 @@ func FetchCTSubdomains(ctx context.Context, domain string) (map[string]interface
 		return results, nil
 	}
 	if err != nil {
-		allErrors = append(allErrors, fmt.Sprintf("SubdomainCenter: %v", err))
+		allErrors = append(allErrors, "SubdomainCenter: "+utils.PublicError(err))
 	}
 
 	if len(allErrors) > 0 {
@@ -178,7 +178,7 @@ func fetchCrtSh(ctx context.Context, domain string) (map[string]interface{}, err
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("crt.sh request failed: %v", err)
+		return nil, fmt.Errorf("crt.sh request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -190,7 +190,7 @@ func fetchCrtSh(ctx context.Context, domain string) (map[string]interface{}, err
 		NameValue string `json:"name_value"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCTResponseBytes)).Decode(&data); err != nil {
-		return nil, fmt.Errorf("invalid JSON from crt.sh: %v", err)
+		return nil, fmt.Errorf("invalid JSON from crt.sh: %w", err)
 	}
 
 	subdomains := make(map[string]interface{})

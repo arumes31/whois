@@ -9,7 +9,7 @@ All settings are environment variables, set in `.env` for Compose. `SECRET_KEY`,
 | `SECRET_KEY` | **Required** signing key for administrator sessions; generate at least 32 random bytes | None |
 | `SEO_ENABLED` | Enable SEO optimizations and dynamic metadata | `false` |
 | `SEO_DOMAIN` | Canonical domain for SEO indexing | - |
-| `ALLOWED_DOMAIN` | Base domain allowed for WebSocket connections | - |
+| `ALLOWED_DOMAIN` | Domain the dashboard is reached at, including its subdomains. When set, requests for any other domain get HTTP 403; IP addresses and names without a dot, such as `localhost`, keep working. Set it on every install; `whois.localhost` fits one that is only used locally | - (every host name is accepted) |
 | `WS_SKIP_ORIGIN_CHECK` | Completely disable WebSocket origin validation | `false` |
 | `MAX_WS_CONNECTIONS` | Process-wide WebSocket connection ceiling | `128` |
 | `MAX_WS_CONNECTIONS_PER_IP` | Per-client WebSocket connection ceiling; must not exceed the global ceiling | `8` |
@@ -85,13 +85,13 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DNS_SERVERS` | CSV of DoH resolvers used for multi-vector lookups | `Cloudflare, Google, Quad9` |
+| `DNS_SERVERS` | CSV of DoH resolvers used for multi-vector lookups. Visitors see their answers, so use public resolvers unless every visitor may see internal records | `Cloudflare, Google, Quad9` |
 | `BOOTSTRAP_DNS` | DNS used to resolve the hostnames of DoH providers | `1.1.1.1, 9.9.9.9` |
 | `DNS_MAX_ATTEMPTS` | Resolver attempts before returning an error; unhealthy resolvers receive a short cooldown | `3` |
 | `DNS_HISTORY_MAX_TARGETS` | Maximum target histories retained in Redis | `1000` |
 | `DNS_HISTORY_TTL_HOURS` | Retention window for per-target DNS history | `720` |
-| `MAX_TARGET_CONCURRENCY` | Maximum target diagnostic chains running at once | `4` |
-| `MAX_SERVICE_CONCURRENCY` | Maximum individual diagnostic services running at once | `12` |
+| `MAX_TARGET_CONCURRENCY` | Maximum target diagnostic chains running at once; one client gets at most half (at least one), so raise it to speed up bulk lookups, and keep `MAX_SERVICE_CONCURRENCY` at least twice as high so that bulk port scans are not refused | `4` |
+| `MAX_SERVICE_CONCURRENCY` | Maximum individual diagnostic services running at once; one client gets at most half (at least one) | `12` |
 | `PORT_SCAN_CONCURRENCY` | TCP scan worker count | `32` |
 | `PORT_SCAN_MAX_PORTS` | Maximum ports accepted in one scan | `1024` |
 | `PORT` | Local port the web server listens on | `5000` |
@@ -101,7 +101,7 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 | `REDIS_PORT` | Port of the Redis server | `6379` |
 | `REDIS_PASSWORD` | Redis AUTH password; Compose also applies it to the bundled Redis with `--requirepass` | Required by Compose |
 | `REDIS_MAXMEMORY` | Redis data-memory ceiling beneath the container limit | `192mb` |
-| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so the monitored-target list survives (DNS history has a retention TTL and can still be evicted early) | `volatile-lru` |
+| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so the monitored-target list and administrator sessions survive (DNS history and login lockouts have a TTL and can still be evicted early) | `volatile-lru` |
 
 
 ## Diagnostic features

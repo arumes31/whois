@@ -3,10 +3,13 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -383,6 +386,31 @@ func dnsResolverAddress(resolver string) string {
 	return resolver
 }
 
+const internalResolver = "internal resolver"
+
+// Name endings that public DNS never serves.
+var internalNameSuffixes = []string{".internal", ".lan", ".local", ".localdomain", ".home.arpa", ".corp", ".home"}
+
+// resolverLabel is the resolver name shown to visitors. The address of an
+// internal resolver is left out, because lookups need no login.
+func resolverLabel(resolver string) string {
+	host := resolver
+	if u, err := url.Parse(resolver); err == nil && u.Host != "" {
+		host = u.Hostname()
+	} else if splitHost, _, err := net.SplitHostPort(resolver); err == nil {
+		host = splitHost
+	}
+	ip := net.ParseIP(host)
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	internalName := !strings.Contains(name, ".") || slices.ContainsFunc(internalNameSuffixes, func(suffix string) bool {
+		return strings.HasSuffix(name, suffix)
+	})
+	if (ip != nil && !utils.IsPublicIP(ip)) || (ip == nil && internalName) {
+		return internalResolver
+	}
+	return resolver
+}
+
 // ExchangeContext in miekg/dns applies deadlines, but does not interrupt an
 // active socket read when a context without a deadline is canceled.
 func exchangeDNSContext(ctx context.Context, client *dns.Client, message *dns.Msg, resolver string) (*dns.Msg, error) {
@@ -415,13 +443,13 @@ func dnsContextErr(ctx context.Context) error {
 	return nil
 }
 
-func (s *DNSService) dohQuery(ctx context.Context, url string, m *dns.Msg) (*dns.Msg, error) {
+func (s *DNSService) dohQuery(ctx context.Context, endpoint string, m *dns.Msg) (*dns.Msg, error) {
 	data, err := m.Pack()
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +459,11 @@ func (s *DNSService) dohQuery(ctx context.Context, url string, m *dns.Msg) (*dns
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
+		// Drop the resolver's URL; the caller names the resolver itself.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()

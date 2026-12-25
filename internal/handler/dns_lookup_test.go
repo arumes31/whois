@@ -80,7 +80,7 @@ func TestDNSLookupShowsQueryEvidence(t *testing.T) {
 			if response.Code != http.StatusOK {
 				t.Fatalf("status=%d, body=%s", response.Code, body)
 			}
-			for _, want := range append(tc.want, resolver, "UDP", "Observed") {
+			for _, want := range append(tc.want, "internal resolver", "UDP", "Observed") {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q in focused evidence: %s", want, body)
 				}

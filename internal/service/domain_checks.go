@@ -12,6 +12,7 @@ import (
 	"github.com/miekg/dns"
 
 	"whois/internal/model"
+	"whois/internal/utils"
 )
 
 // CheckDNSSEC verifies that at least one parent DS record matches a DNSKEY
@@ -148,7 +149,7 @@ func checkBlocklists(ctx context.Context, domain string, query blockQueryFunc) [
 			rcode, ips, err := query(ctx, r.addr, domain)
 			switch {
 			case err != nil:
-				res.Error = err.Error()
+				res.Error = utils.PublicError(err)
 			case rcode != dns.RcodeSuccess && rcode != dns.RcodeNameError:
 				res.Error = "resolver returned " + dns.RcodeToString[rcode]
 			case len(ips) > 0:

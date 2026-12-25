@@ -93,27 +93,27 @@ type failingSessionRedisClient struct {
 	delErr error
 }
 
-func (c *failingSessionRedisClient) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) *redis.StatusCmd {
+func (c *failingSessionRedisClient) ZAdd(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
 	if c.setErr == nil {
-		return c.RedisClient.Set(ctx, key, value, expiration)
+		return c.RedisClient.ZAdd(ctx, key, members...)
 	}
-	cmd := redis.NewStatusCmd(ctx)
+	cmd := redis.NewIntCmd(ctx)
 	cmd.SetErr(c.setErr)
 	return cmd
 }
 
-func (c *failingSessionRedisClient) Get(ctx context.Context, key string) *redis.StringCmd {
+func (c *failingSessionRedisClient) ZScore(ctx context.Context, key, member string) *redis.FloatCmd {
 	if c.getErr == nil {
-		return c.RedisClient.Get(ctx, key)
+		return c.RedisClient.ZScore(ctx, key, member)
 	}
-	cmd := redis.NewStringCmd(ctx)
+	cmd := redis.NewFloatCmd(ctx)
 	cmd.SetErr(c.getErr)
 	return cmd
 }
 
-func (c *failingSessionRedisClient) Del(ctx context.Context, keys ...string) *redis.IntCmd {
+func (c *failingSessionRedisClient) ZRem(ctx context.Context, key string, members ...interface{}) *redis.IntCmd {
 	if c.delErr == nil {
-		return c.RedisClient.Del(ctx, keys...)
+		return c.RedisClient.ZRem(ctx, key, members...)
 	}
 	cmd := redis.NewIntCmd(ctx)
 	cmd.SetErr(c.delErr)
@@ -1389,17 +1389,12 @@ func TestTemplateConfigExcludesSecrets(t *testing.T) {
 
 func TestScanWaitsForScanSlot(t *testing.T) {
 	h := NewHandler(setupMiniredisStorage(t), &config.Config{MaxServiceConcurrency: 12})
-	if got := cap(h.scanSem); got != 6 {
+	if got := cap(h.scanSem.slots); got != 6 {
 		t.Fatalf("scan slots = %d, want 6 (half of the service slots)", got)
 	}
-	for range cap(h.scanSem) {
-		h.scanSem <- struct{}{} // occupy every scan slot
+	for range cap(h.scanSem.slots) {
+		h.scanSem.slots <- struct{}{} // occupy every scan slot
 	}
-	t.Cleanup(func() {
-		for range cap(h.scanSem) {
-			<-h.scanSem
-		}
-	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -1434,5 +1429,28 @@ func TestMacLookupRejectsInvalidInputBeforeRedis(t *testing.T) {
 		if body := rec.Body.String(); !strings.Contains(body, "invalid mac address format") || strings.Contains(body, "<script>") {
 			t.Fatalf("MacLookup(%q) body = %q", mac, body)
 		}
+	}
+}
+
+func TestQueryItemSharesCacheBetweenSpellings(t *testing.T) {
+	useLocalTargetEnrichment(t)
+	store := setupMiniredisStorage(t)
+	client := &setTrackingRedisClient{RedisClient: store.Client}
+	store.Client = client
+	h := NewHandler(store, &config.Config{})
+	for _, input := range []string{"https://Example.test/a", "https://example.test/b?c=d"} {
+		result := h.queryItem(context.Background(), input, false, false, false, false, false, false)
+		target, ok := result.Target.(model.TargetInfo)
+		if !ok || target.Input != input || target.Normalized != "example.test" {
+			t.Fatalf("result for %q names another target: %+v", input, result.Target)
+		}
+	}
+	if client.setCalls != 1 {
+		t.Fatalf("cache writes = %d, want one entry for both spellings", client.setCalls)
+	}
+	// The scheme changes what the HTTP check asks for, so it stays separate.
+	h.queryItem(context.Background(), "http://example.test", false, false, false, false, false, false)
+	if client.setCalls != 2 {
+		t.Fatalf("cache writes = %d, want a separate entry for http", client.setCalls)
 	}
 }

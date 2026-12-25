@@ -2,6 +2,7 @@ package handler
 
 import (
 	"crypto/tls"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"whois/internal/config"
@@ -243,5 +244,34 @@ func TestCheckOrigin(t *testing.T) {
 				t.Errorf("CheckOrigin() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRequestHostAllowed(t *testing.T) {
+	for _, tt := range []struct {
+		domain, host string
+		want         bool
+	}{
+		{"", "rebind.example.net", true},
+		{"example.com", "example.com", true},
+		{"example.com", "Whois.Example.com.:14400", true},
+		{"example.com", "localhost:14400", true},
+		{"example.com", "whois:5000", true},
+		{"example.com", "127.0.0.1:14400", true},
+		{"example.com", "[::1]:14400", true},
+		{"example.com", "[::ffff:127.0.0.1]", true},
+		{"example.com", "", true},
+		{"example.com", "rebind.example.net", false},
+		{"example.com", "example.com.example.net", false},
+		{"example.com", "notexample.com", false},
+		{"example.com", "127.0.0.1.example.net:14400", false},
+		{"example.com", "user@example.com", false},
+		{"example.com", "example.com/path", false},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = tt.host
+		if got := RequestHostAllowed(request, &config.Config{AllowedDomain: tt.domain}); got != tt.want {
+			t.Errorf("ALLOWED_DOMAIN=%q host %q allowed = %v, want %v", tt.domain, tt.host, got, tt.want)
+		}
 	}
 }

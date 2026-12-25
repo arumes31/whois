@@ -1,0 +1,76 @@
+package utils
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestPublicErrorHidesNetworkAddresses(t *testing.T) {
+	TestInitLogger()
+	resolver := "10.0.0.2:53"
+	notFound := &net.DNSError{Err: "no such host", Name: "x.example", Server: resolver, IsNotFound: true}
+	dial := func(err error) error {
+		return &net.OpError{
+			Op: "read", Net: "udp", Source: &net.UDPAddr{IP: net.IPv4(172, 18, 0, 3), Port: 4000},
+			Addr: &net.UDPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 53}, Err: err,
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"own text", errors.New("target resolves to disallowed private address"), "target resolves to disallowed private address"},
+		{"canceled", context.Canceled, "context canceled"},
+		{"unknown name", fmt.Errorf("resolve target: %w", notFound), "resolve target: host not found"},
+		{"resolver timeout", &net.DNSError{Err: "i/o timeout", Name: "x.example", Server: resolver, IsTimeout: true}, "timed out"},
+		{"resolver failure", &net.DNSError{Err: "server misbehaving", Name: "x.example", Server: resolver}, "DNS lookup failed"},
+		{"dial after lookup", &net.OpError{Op: "dial", Net: "tcp", Err: notFound}, "host not found"},
+		{"refused", dial(os.NewSyscallError("connect", syscall.ECONNREFUSED)), "connection refused"},
+		{"reset", dial(os.NewSyscallError("read", syscall.ECONNRESET)), "connection reset"},
+		{"unreachable", dial(os.NewSyscallError("connect", syscall.EHOSTUNREACH)), "network unreachable"},
+		{"timeout", dial(os.ErrDeadlineExceeded), "timed out"},
+		{"other", dial(errors.New("broken")), "connection failed"},
+		{"TLS alert", &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}, "remote error: tls: handshake failure"},
+		{"URL stays", &url.Error{Op: "Get", URL: "https://crt.sh/", Err: dial(errors.New("broken"))}, `Get "https://crt.sh/": connection failed`},
+		{"joined", errors.Join(notFound, dial(errors.New("broken"))), "host not found\nconnection failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PublicError(tt.err); got != tt.want {
+				t.Fatalf("PublicError(%q) = %q, want %q", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+// The HTTP client turns the cause of its own timeout into plain text, so the
+// typed dialer error is gone by the time a caller sees it.
+func TestPublicErrorHidesFlattenedHTTPTimeout(t *testing.T) {
+	TestInitLogger()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer server.Close()
+	client := &http.Client{Timeout: 50 * time.Millisecond, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			<-ctx.Done()
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: ctx.Err().Error(), Server: "10.0.0.2:53", IsTimeout: true}}
+		},
+	}}
+	response, err := client.Get(server.URL)
+	if err == nil {
+		_ = response.Body.Close()
+		t.Fatal("request succeeded, want a timeout")
+	}
+	if got := PublicError(err); strings.Contains(got, "10.0.0.2") || !strings.HasSuffix(got, "timed out") {
+		t.Fatalf("PublicError(%q) = %q", err, got)
+	}
+}
