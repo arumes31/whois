@@ -4,8 +4,8 @@ The application takes untrusted targets and reaches out to them, so the controls
 
 | Area | Control |
 |---|---|
-| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback and link-local ranges are refused unless the matching `ALLOW_*` flag opts in; CGNAT, documentation, multicast and reserved ranges are always refused. NAT64 and 6to4 addresses are judged by the IPv4 address they embed. Reverse DNS is skipped for refused addresses. HTTP-probe redirects are re-validated. |
-| **Remote responses** | Bodies, headers and WHOIS replies from remote servers are read up to a fixed size, and a history diff is not computed when its two snapshots together exceed 1000 lines. |
+| **Outbound requests (SSRF)** | Targets are normalized, capped at 2048 bytes, resolved once and dialed by pinned address. Private, loopback and link-local ranges are refused unless the matching `ALLOW_*` flag opts in; CGNAT, documentation, multicast and reserved ranges are always refused. NAT64 addresses in the well-known prefix `64:ff9b::/96` and 6to4 addresses (`2002::/16`) are judged by the IPv4 address they embed. Reverse DNS is skipped for refused addresses. HTTP-probe redirects are re-validated. |
+| **Remote responses** | Bodies and headers from remote servers are read up to a fixed size, a WHOIS reply of 1 MiB or more is an error, and a history diff is not computed when its two snapshots together exceed 1000 lines. |
 | **Commands** | `ping` and `traceroute` receive only a validated numeric address, never user text. |
 | **Sessions** | HMAC-signed cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` when `SESSION_COOKIE_SECURE=true` or the request is HTTPS; Compose defaults it to `false` for local HTTP) plus a Redis allowlist record, so logout revokes the session server-side. 12-hour lifetime. |
 | **Login** | Constant-time credential comparison, 5 attempts per minute per client, and a 15-minute refusal after 10 failures. |
