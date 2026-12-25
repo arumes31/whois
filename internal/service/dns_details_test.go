@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"whois/internal/model"
+	"whois/internal/utils"
 
 	"github.com/miekg/dns"
 )
@@ -320,5 +322,26 @@ func TestDNSErrorsDoNotNameInternalResolvers(t *testing.T) {
 		if strings.Contains(text, "127.0.0.1") || !strings.Contains(text, internalResolver) {
 			t.Errorf("text shown to visitors = %q", text)
 		}
+	}
+}
+
+func TestInternalResolverAnswersHideInternalAddresses(t *testing.T) {
+	allowPrivate := utils.GetAllowPrivateIPs()
+	utils.SetAllowPrivateIPs(false)
+	t.Cleanup(func() { utils.SetAllowPrivateIPs(allowPrivate) })
+	resolver := startMockDNSServer(t, dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		for _, address := range []string{"10.0.0.5", "8.8.8.8"} {
+			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(address)})
+		}
+		_ = w.WriteMsg(m)
+	}), "udp")
+	detail, err := NewDNSService(resolver, "").LookupTypeDetailed(context.Background(), "intranet.example.test", "A", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dnsDetailValues(detail), ","); got != "internal address,8.8.8.8" {
+		t.Fatalf("records shown to visitors = %q", got)
 	}
 }

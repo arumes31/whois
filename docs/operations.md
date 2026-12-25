@@ -37,7 +37,25 @@ docker compose logs -f web redis
 > [!WARNING]
 > The `whois_data` and `redis_data` named volumes contain downloaded lookup data and application history. Back them up before upgrades that remove or recreate volumes. `docker compose down` preserves them; `docker compose down --volumes` deletes them.
 
-Redis is bounded to 192 MiB with `volatile-lru` eviction by default (only keys with a TTL, such as caches, counters and DNS history, are evicted; the monitored-target list and administrator sessions are kept), below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
+Redis is bounded to 192 MiB with `volatile-lru` eviction by default (only keys with a TTL, such as caches, counters and the DNS history of targets that are not monitored, are evicted; the monitored-target list with its history, administrator sessions and login lockouts are kept), below the 256 MiB container limit. Override `REDIS_MAXMEMORY` or `REDIS_MAXMEMORY_POLICY` only after accounting for Redis overhead and the container memory limit.
+
+### Back up and restore Redis
+
+The monitored targets, the DNS history and the sessions are in `redis_data`. The lookup databases in `whois_data` are downloaded again when they are missing. Run these commands in the directory of `docker-compose.yml`.
+
+```bash
+# Back up: write a snapshot, then copy the data into a new directory
+docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'
+docker compose cp redis:/data ./redis-backup
+
+# Restore: replaces the current data. Redis must be stopped, or it overwrites the files when it exits
+docker compose stop web redis
+docker compose run --rm --no-deps -v "$PWD/redis-backup:/backup:ro" --entrypoint sh redis \
+  -c 'rm -rf /data/* && cp -R /backup/. /data/'
+docker compose up -d
+```
+
+The backup contains the lookup history, so store it like the server itself. Sessions in a restored backup stay valid until they expire; change `CONFIG_PASS` or `SECRET_KEY` to end them.
 
 ## Reverse proxy (Nginx)
 

@@ -412,6 +412,13 @@ func resolverLabel(resolver string) string {
 	return resolver
 }
 
+// UsesInternalResolver reports whether answers can come from an internal resolver.
+func (s *DNSService) UsesInternalResolver() bool {
+	return slices.ContainsFunc(s.Resolvers, func(resolver string) bool {
+		return resolverLabel(resolver) == internalResolver
+	})
+}
+
 // ExchangeContext in miekg/dns applies deadlines, but does not interrupt an
 // active socket read when a context without a deadline is canceled.
 func exchangeDNSContext(ctx context.Context, client *dns.Client, message *dns.Msg, resolver string) (*dns.Msg, error) {

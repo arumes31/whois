@@ -196,12 +196,12 @@ func TestLogoutRevokesSession(t *testing.T) {
 func TestSignedButUnregisteredSessionIsRejected(t *testing.T) {
 	const secret = "test-session-signing-key"
 
-	token, err := generateSessionToken(secret)
+	e := echo.New()
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{SecretKey: secret})
+	token, err := generateSessionToken(h.sessionKey())
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := echo.New()
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{SecretKey: secret})
 	request := httptest.NewRequest(http.MethodGet, "/config", nil)
 	request.AddCookie(&http.Cookie{Name: "session_id", Value: token})
 	response := httptest.NewRecorder()
@@ -237,7 +237,7 @@ func TestSessionLifecycleFailsClosedWhenRedisIsUnavailable(t *testing.T) {
 		store := setupMiniredisStorage(t)
 		store.Client = &failingSessionRedisClient{RedisClient: store.Client, getErr: backendErr}
 		h := NewHandler(store, &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
-		token, err := generateSessionToken(h.AppConfig.SecretKey)
+		token, err := generateSessionToken(h.sessionKey())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,13 +302,13 @@ func TestSecureCookiePolicy(t *testing.T) {
 	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
 
 	directHTTP := httptest.NewRequest(http.MethodGet, "/login", nil)
-	if h.secureCookie(e.NewContext(directHTTP, httptest.NewRecorder())) {
+	if h.SecureCookie(e.NewContext(directHTTP, httptest.NewRecorder())) {
 		t.Fatal("direct development HTTP cookie unexpectedly marked Secure")
 	}
 
 	directHTTPS := httptest.NewRequest(http.MethodGet, "/login", nil)
 	directHTTPS.TLS = &tls.ConnectionState{}
-	if !h.secureCookie(e.NewContext(directHTTPS, httptest.NewRecorder())) {
+	if !h.SecureCookie(e.NewContext(directHTTPS, httptest.NewRecorder())) {
 		t.Fatal("direct HTTPS cookie not marked Secure")
 	}
 
@@ -317,19 +317,19 @@ func TestSecureCookiePolicy(t *testing.T) {
 	proxiedHTTPS := httptest.NewRequest(http.MethodGet, "/login", nil)
 	proxiedHTTPS.RemoteAddr = "127.0.0.1:1234"
 	proxiedHTTPS.Header.Set("X-Forwarded-Proto", "https")
-	if !h.secureCookie(e.NewContext(proxiedHTTPS, httptest.NewRecorder())) {
+	if !h.SecureCookie(e.NewContext(proxiedHTTPS, httptest.NewRecorder())) {
 		t.Fatal("trusted proxied HTTPS cookie not marked Secure")
 	}
 
 	spoofedHTTPS := httptest.NewRequest(http.MethodGet, "/login", nil)
 	spoofedHTTPS.RemoteAddr = "192.0.2.10:1234"
 	spoofedHTTPS.Header.Set("X-Forwarded-Proto", "https")
-	if h.secureCookie(e.NewContext(spoofedHTTPS, httptest.NewRecorder())) {
+	if h.SecureCookie(e.NewContext(spoofedHTTPS, httptest.NewRecorder())) {
 		t.Fatal("untrusted forwarded proto marked cookie Secure")
 	}
 
 	h.AppConfig.SessionCookieSecure = true
-	if !h.secureCookie(e.NewContext(directHTTP, httptest.NewRecorder())) {
+	if !h.SecureCookie(e.NewContext(directHTTP, httptest.NewRecorder())) {
 		t.Fatal("configured secure cookie policy was ignored")
 	}
 }
@@ -1041,7 +1041,7 @@ func TestHandlers(t *testing.T) {
 		h.AppConfig.SecretKey = "test"
 
 		// Compute the expected HMAC-SHA256 session token
-		expected, err := generateSessionToken("test")
+		expected, err := generateSessionToken(h.sessionKey())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1318,8 +1318,8 @@ func TestLoginRefusesClientAfterRepeatedFailures(t *testing.T) {
 	if rec := attempt("correct horse battery staple"); rec.Code != http.StatusFound {
 		t.Fatalf("login after reset returned %d, want 302", rec.Code)
 	}
-	if failures, err := store.LoginFailures(context.Background(), "203.0.113.7"); err != nil || failures != 0 {
-		t.Fatalf("successful login left failures = %d, err %v", failures, err)
+	if failures, err := store.RecordLoginFailure(context.Background(), "203.0.113.7", loginFailureWindow, maxLoginFailures); err != nil || failures != 1 {
+		t.Fatalf("first failure after a successful login counted as %d, err %v", failures, err)
 	}
 }
 
@@ -1452,5 +1452,30 @@ func TestQueryItemSharesCacheBetweenSpellings(t *testing.T) {
 	h.queryItem(context.Background(), "http://example.test", false, false, false, false, false, false)
 	if client.setCalls != 2 {
 		t.Fatalf("cache writes = %d, want a separate entry for http", client.setCalls)
+	}
+}
+
+func TestCredentialChangeEndsSessions(t *testing.T) {
+	e := echo.New()
+	cfg := &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"}
+	h := NewHandler(setupMiniredisStorage(t), cfg)
+	login := httptest.NewRecorder()
+	if err := h.startConfigSession(e.NewContext(httptest.NewRequest(http.MethodPost, "/login", nil), login)); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/config", nil)
+	request.AddCookie(login.Result().Cookies()[0])
+	for _, step := range []struct {
+		user, pass string
+		want       bool
+	}{
+		{"admin", "correct horse battery staple", true},
+		{"admin", "a new password", false},
+		{"root", "correct horse battery staple", false},
+	} {
+		cfg.ConfigUser, cfg.ConfigPass = step.user, step.pass
+		if active, err := h.configSessionActive(e.NewContext(request, httptest.NewRecorder())); err != nil || active != step.want {
+			t.Errorf("session with credentials %q/%q active = %v, err %v, want %v", step.user, step.pass, active, err, step.want)
+		}
 	}
 }

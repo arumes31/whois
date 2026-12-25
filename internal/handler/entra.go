@@ -138,9 +138,9 @@ func (h *Handler) EntraLogin(c *echo.Context) error {
 		"code_challenge_method": {"S256"},
 	}
 	// Lax (not Strict) so the cookie survives the top-level redirect back from Microsoft.
-	// #nosec G124 -- secureCookie enforces Secure in production and for HTTPS requests.
+	// #nosec G124 -- SecureCookie enforces Secure in production and for HTTPS requests.
 	c.SetCookie(&http.Cookie{Name: entraStateCookie, Value: state, Path: "/auth/entra/", HttpOnly: true,
-		Secure: h.secureCookie(c), SameSite: http.SameSiteLaxMode, MaxAge: int(entraFlowTTL.Seconds())})
+		Secure: h.SecureCookie(c), SameSite: http.SameSiteLaxMode, MaxAge: int(entraFlowTTL.Seconds())})
 	sep := "?"
 	if strings.Contains(disc.AuthorizationEndpoint, "?") {
 		sep = "&"
@@ -159,7 +159,7 @@ func (h *Handler) EntraCallback(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/login?entra_error=1")
 	}
 	cookie, _ := c.Cookie(entraStateCookie)
-	c.SetCookie(&http.Cookie{Name: entraStateCookie, Value: "", Path: "/auth/entra/", HttpOnly: true, Secure: h.secureCookie(c), SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	c.SetCookie(&http.Cookie{Name: entraStateCookie, Value: "", Path: "/auth/entra/", HttpOnly: true, Secure: h.SecureCookie(c), SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	state := c.QueryParam("state")
 	if cookie == nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
 		return refuse("state mismatch")

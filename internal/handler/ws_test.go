@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"whois/internal/config"
@@ -26,7 +27,13 @@ func init() {
 func dialHandlerWebSocket(t *testing.T, h *Handler) *websocket.Conn {
 	t.Helper()
 	e := echo.New()
+	// The server does not wait for upgraded connections, and a handler that is
+	// still running races with the package variables the next test replaces.
+	var handlers sync.WaitGroup
+	t.Cleanup(handlers.Wait)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.Add(1)
+		defer handlers.Done()
 		c := e.NewContext(r, w)
 		if err := h.HandleWS(c); err != nil {
 			e.HTTPErrorHandler(c, err)

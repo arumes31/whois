@@ -17,7 +17,7 @@ func TestParsePage(t *testing.T) {
 	base, _ := url.Parse("https://example.com/a/")
 	body := `<html><head><title> Hello </title><meta name="description" content="desc">
 <meta property="og:title" content="OG"><meta name="generator" content="Hugo 0.120">
-<link rel="icon" href="/fav.png"></head><body>
+<link rel="icon" href="/` + strings.Repeat("a", 4096) + `"><link rel="icon" href="/fav.png"></head><body>
 <a href="/x">x</a><a href="b">b</a><a href="https://other.org/p">o</a><a href="mailto:a@b">m</a><a href="#top">t</a>
 <script src="/_next/static/app.js"></script></body></html>`
 	social, links, gen := ParsePage(body, base)

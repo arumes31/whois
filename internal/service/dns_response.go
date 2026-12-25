@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"whois/internal/model"
+	"whois/internal/utils"
 
 	"github.com/miekg/dns"
 )
@@ -60,6 +61,9 @@ func (s *DNSService) queryResolverDetailed(ctx context.Context, resolver, queryN
 		value, ok := dnsRecordValue(answer)
 		if !ok {
 			continue
+		}
+		if detail.Resolver == internalResolver {
+			value = utils.HideInternalAddresses(value)
 		}
 		record := model.DNSRecord{Name: header.Name, Value: value, TTL: header.Ttl}
 		if header.Rrtype == qtype {

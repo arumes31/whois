@@ -449,7 +449,7 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 			}
 		}
 	}
-	if cfg.Subdomains && !isIP {
+	if cfg.Subdomains && !isIP && h.AppConfig.EnableDNS {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -505,7 +505,7 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		}()
 	}
 
-	if cfg.Trace && !isIP {
+	if cfg.Trace && !isIP && h.AppConfig.EnableDNS {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -650,6 +650,9 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				// Also add to subdomain discovery
 				resolvedCount := 0
 				for sub := range c {
+					if !h.AppConfig.EnableDNS {
+						break // the names stay visible in the CT result
+					}
 					if resolvedCount >= maxCTResolveTargets {
 						sendLog("CT enrichment limited to " + strconv.Itoa(maxCTResolveTargets) + " subdomains; the complete CT list remains available above")
 						break

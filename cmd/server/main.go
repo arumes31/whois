@@ -144,8 +144,10 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		Handler:           e,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    64 << 10,
+		// Long enough for a form lookup of 25 slow targets; WebSockets set their own deadline.
+		WriteTimeout:   15 * time.Minute,
+		IdleTimeout:    60 * time.Second,
+		MaxHeaderBytes: 64 << 10,
 	}
 	server.RegisterOnShutdown(func() {
 		appCancel()
@@ -258,14 +260,25 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		}
 	}
 	// #nosec G101 -- TokenLookup and CookieName are CSRF field names, not credentials.
-	e.Use(middleware.CSRFWithConfig(middleware.CSRFConfig{
-		Skipper:        csrfSkipper,
-		TokenLookup:    "form:_csrf,header:X-CSRF-Token",
-		CookieName:     "_csrf",
-		CookieHTTPOnly: true,
-		CookieSecure:   cfg.SessionCookieSecure,
-		CookieSameSite: http.SameSiteLaxMode,
-	}))
+	csrf := func(secure bool) echo.MiddlewareFunc {
+		return middleware.CSRFWithConfig(middleware.CSRFConfig{
+			Skipper:        csrfSkipper,
+			TokenLookup:    "form:_csrf,header:X-CSRF-Token",
+			CookieName:     "_csrf",
+			CookieHTTPOnly: true,
+			CookieSecure:   secure,
+			CookieSameSite: http.SameSiteLaxMode,
+		})
+	}
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		plain, secure := csrf(false)(next), csrf(true)(next)
+		return func(c *echo.Context) error {
+			if h.SecureCookie(c) {
+				return secure(c)
+			}
+			return plain(c)
+		}
+	})
 
 	// Templates
 	e.Renderer = &utils.TemplateRegistry{

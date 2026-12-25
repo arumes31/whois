@@ -16,6 +16,7 @@ import (
 	"golang.org/x/net/html"
 
 	"whois/internal/model"
+	"whois/internal/utils"
 )
 
 const (
@@ -201,7 +202,7 @@ func ParsePage(body string, base *url.URL) (*model.SocialTags, *model.LinkSummar
 		case "link":
 			rel := strings.ToLower(attrs["rel"])
 			href := resolveRef(base, attrs["href"])
-			if href == "" {
+			if href == "" || len(href) > utils.MaxTargetLength {
 				continue
 			}
 			if strings.Contains(rel, "icon") && social.Favicon == "" {

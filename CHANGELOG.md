@@ -8,6 +8,7 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 ### Added
 
+- The DNS tool accepts service names such as `_dmarc.example.com` and `_sip._tcp.example.com` (2026-12-25).
 - `edge` image tag and a signed provenance attestation for published images (2026-12-25).
 - Compose passes `ENTRA_AUTHORITY` to the app for national clouds (2026-12-25).
 - MCP server at `/mcp` with separate read and write bearer tokens (2026-12-14).
@@ -21,7 +22,8 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 - **Breaking:** with `ALLOWED_DOMAIN` set, requests for any other domain get HTTP 403, so a reverse proxy has to pass the original `Host` header. IP addresses and names without a dot keep working (2026-12-25).
 - One client can use at most half of the lookup, service and scan slots, so bulk lookups of a single user run slower. The fixed limit of 4 lookups per WebSocket is gone (2026-12-25).
-- Administrators need to sign in again after this update, because sessions are stored in a new place (2026-12-25).
+- `ENABLE_DNS=false` also turns off the DNS tool, subdomain discovery and the DNS trace (2026-12-25).
+- Administrators need to sign in again after this update, because sessions are stored in a new place and signed with a new key (2026-12-25).
 - Rate limits, the login lockout and the WebSocket limit count an IPv6 /64 network as one client (2026-12-25).
 - The request log records paths without query strings (2026-12-25).
 - **Breaking:** Compose refuses to start without `REDIS_PASSWORD` (2026-12-15).
@@ -42,6 +44,10 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 ### Security
 
+- Ping and traceroute output, and answers of an internal resolver, show private addresses as `internal address` (2026-12-25).
+- Changing the administrator user name or password ends every session (2026-12-25).
+- Redis no longer evicts login lockouts and the history of monitored targets, and the nightly check also protects snapshots from before this update. DNS results above 64 KiB are not saved to the history (2026-12-25).
+- The CSRF cookie is `Secure` for proxied HTTPS, responses have a 15-minute write limit, and the application files in the image belong to root (2026-12-25).
 - Cached lookups can no longer evict administrator sessions from Redis, results above 256 KiB are not cached, and a result is cached under the normalized target (2026-12-25).
 - Lookups of visitors no longer push the monitoring job's entries out of a target's DNS history (2026-12-25).
 - Error texts and DNS results no longer contain the addresses of internal resolvers, proxies and containers (2026-12-25).

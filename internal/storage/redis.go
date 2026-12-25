@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,6 +55,9 @@ type Storage struct {
 	Client               RedisClient
 	DNSHistoryMaxTargets int
 	DNSHistoryTTL        time.Duration
+	// HideInternalAddresses also covers history that was stored before answers
+	// of internal resolvers were filtered.
+	HideInternalAddresses bool
 
 	historyMigrationMu      sync.Mutex
 	historyMigrationCursor  uint64
@@ -73,15 +77,26 @@ const (
 	dnsHistoryKeyPrefix         = "dns_history:"
 	dnsHistoryMigrationBatch    = 100
 	dnsHistoryMigrationMaxScans = 4
-	loginFailureKeyPrefix       = "login_failures:"
+	// Failed logins per client and the time each count ends. Neither key has a
+	// TTL, so Redis never evicts a lockout to store lookups.
+	loginFailuresKey      = "login_failures"
+	loginFailureExpiryKey = "login_failure_expiry"
+	// maxLoginFailureClients bounds both keys to a few MiB.
+	maxLoginFailureClients = 20_000
 	// configSessionsKey is a sorted set of session digests scored by expiry time.
 	// The key itself has no TTL, so Redis never evicts it to store lookups.
 	configSessionsKey = "config_sessions"
 	// maxCacheValueBytes keeps single results from crowding out the cache.
 	maxCacheValueBytes = 256 << 10
+	// maxHistoryEntryBytes bounds the history of a monitored target, which Redis
+	// cannot evict: the owner of its domain chooses the size of the answers.
+	maxHistoryEntryBytes = 64 << 10
 )
 
-var errCacheValueTooLarge = errors.New("value is too large to cache")
+var (
+	errCacheValueTooLarge   = errors.New("value is too large to cache")
+	errHistoryEntryTooLarge = errors.New("DNS result is too large for the history")
+)
 
 // ErrDNSHistoryCapacity indicates that a new target would exceed retention policy.
 var ErrDNSHistoryCapacity = errors.New("dns history target capacity reached")
@@ -94,6 +109,7 @@ for _, existing in ipairs(items) do
     end
 end
 redis.call("RPUSH", KEYS[1], ARGV[1])
+redis.call("PERSIST", KEYS[2])
 return 1
 `
 
@@ -132,6 +148,29 @@ local function decode(raw)
     return {}
 end
 
+-- Redis evicts only keys with a TTL, so the history of a monitored target has none.
+-- The list decides, because a target can be removed while its check runs.
+local keep = redis.call("LPOS", KEYS[3], target) ~= false
+
+if force then
+    -- The first scheduled check adopts the snapshots that were there before it.
+    local length = redis.call("LLEN", history_key)
+    local adopted = false
+    for i = 0, length - 1 do
+        if decode(redis.call("LINDEX", history_key, i))["scheduled"] then
+            adopted = true
+            break
+        end
+    end
+    for i = 0, adopted and -1 or length - 1 do
+        local old = decode(redis.call("LINDEX", history_key, i))
+        if old["result"] then
+            old["scheduled"] = true
+            redis.call("LSET", history_key, i, cjson.encode(old))
+        end
+    end
+end
+
 local write_entry = true
 local current = redis.call("LINDEX", history_key, 0)
 if current then
@@ -161,7 +200,11 @@ if write_entry then
     end
     redis.call("LTRIM", history_key, 0, 99)
 end
-redis.call("EXPIRE", history_key, ttl_seconds)
+if keep then
+    redis.call("PERSIST", history_key)
+else
+    redis.call("EXPIRE", history_key, ttl_seconds)
+end
 if write_entry then
     return 1
 end
@@ -227,31 +270,37 @@ func (s *Storage) StoreConfigSession(ctx context.Context, token string, ttl time
 	return s.Client.ZAdd(ctx, configSessionsKey, redis.Z{Score: float64(now.Add(ttl).Unix()), Member: configSessionDigest(token)}).Err()
 }
 
-// LoginFailures returns the failed configuration logins recorded for a client.
-func (s *Storage) LoginFailures(ctx context.Context, clientIP string) (int64, error) {
-	count, err := s.Client.Get(ctx, loginFailureKeyPrefix+clientIP).Int64()
-	if errors.Is(err, redis.Nil) {
-		return 0, nil
-	}
-	return count, err
-}
-
-// recordLoginFailureScript increments the counter and sets its expiry in one
-// step. The window restarts once, when the threshold is first reached, so a
-// lockout lasts a full window that later refused attempts cannot extend; a key
-// that somehow lost its TTL is repaired.
+// recordLoginFailureScript drops ended counts, then increments the counter and
+// sets its end in one step. The window restarts once, when the threshold is
+// first reached, so a lockout lasts a full window that later refused attempts
+// cannot extend.
 const recordLoginFailureScript = `
-local count = redis.call('INCR', KEYS[1])
-if count == 1 or count == tonumber(ARGV[2]) or redis.call('PTTL', KEYS[1]) < 0 then
-	redis.call('PEXPIRE', KEYS[1], ARGV[1])
+local time = redis.call('TIME')
+local now = time[1] * 1000 + math.floor(time[2] / 1000)
+for _, client in ipairs(redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', now)) do
+	redis.call('HDEL', KEYS[1], client)
+	redis.call('ZREM', KEYS[2], client)
+end
+local count = redis.call('HINCRBY', KEYS[1], ARGV[1], 1)
+if count == 1 or count == tonumber(ARGV[3]) then
+	redis.call('ZADD', KEYS[2], now + ARGV[2], ARGV[1])
+	-- Redis cannot evict these keys, so a flood of clients must not fill it.
+	if redis.call('ZCARD', KEYS[2]) > tonumber(ARGV[4]) then
+		redis.call('HDEL', KEYS[1], redis.call('ZPOPMIN', KEYS[2])[1])
+	end
 end
 return count
+`
+
+const clearLoginFailuresScript = `
+redis.call('HDEL', KEYS[1], ARGV[1])
+return redis.call('ZREM', KEYS[2], ARGV[1])
 `
 
 // RecordLoginFailure counts a failed configuration login inside a window that
 // starts with the first failure and restarts once maxFailures is reached.
 func (s *Storage) RecordLoginFailure(ctx context.Context, clientIP string, window time.Duration, maxFailures int64) (int64, error) {
-	return s.Client.Eval(ctx, recordLoginFailureScript, []string{loginFailureKeyPrefix + clientIP}, window.Milliseconds(), maxFailures).Int64()
+	return s.Client.Eval(ctx, recordLoginFailureScript, []string{loginFailuresKey, loginFailureExpiryKey}, clientIP, window.Milliseconds(), maxFailures, maxLoginFailureClients).Int64()
 }
 
 const incrWithExpiryScript = `
@@ -270,7 +319,7 @@ func (s *Storage) IncrWithExpiry(ctx context.Context, key string, window time.Du
 
 // ClearLoginFailures resets the failure counter after a successful login.
 func (s *Storage) ClearLoginFailures(ctx context.Context, clientIP string) error {
-	return s.Client.Del(ctx, loginFailureKeyPrefix+clientIP).Err()
+	return s.Client.Eval(ctx, clearLoginFailuresScript, []string{loginFailuresKey, loginFailureExpiryKey}, clientIP).Err()
 }
 
 // ConfigSessionActive reports whether a signed token is still registered.
@@ -313,7 +362,7 @@ func (s *Storage) AddMonitoredItem(ctx context.Context, item string) error {
 // the monitored list. The Redis-side check prevents duplicates across server
 // instances handling concurrent requests.
 func (s *Storage) AddMonitoredItemIfAbsent(ctx context.Context, item string) (bool, error) {
-	result, err := s.Client.Eval(ctx, addMonitoredItemIfAbsentScript, []string{"monitored_items"}, item).Int()
+	result, err := s.Client.Eval(ctx, addMonitoredItemIfAbsentScript, []string{"monitored_items", dnsHistoryKeyPrefix + item}, item).Int()
 	if err != nil {
 		return false, err
 	}
@@ -325,7 +374,11 @@ func (s *Storage) AddMonitoredItemIfAbsent(ctx context.Context, item string) (bo
 
 func (s *Storage) RemoveMonitoredItem(ctx context.Context, item string) error {
 	utils.Log.Info("redis lrem", utils.Field("key", "monitored_items"), utils.Field("item", item))
-	return s.Client.LRem(ctx, "monitored_items", 0, item).Err()
+	if err := s.Client.LRem(ctx, "monitored_items", 0, item).Err(); err != nil {
+		return err
+	}
+	// Its history was kept without a TTL while it was monitored.
+	return s.Client.Expire(ctx, dnsHistoryKeyPrefix+item, s.dnsHistoryTTL()).Err()
 }
 
 func (s *Storage) GetDNSHistory(ctx context.Context, item string) ([]model.HistoryEntry, error) {
@@ -342,6 +395,9 @@ func (s *Storage) GetDNSHistory(ctx context.Context, item string) ([]model.Histo
 		if err := json.Unmarshal([]byte(v), &entry); err != nil {
 			utils.Log.Warn("failed to unmarshal history entry", utils.Field("key", historyKey), utils.Field("error", err))
 			continue
+		}
+		if s.HideInternalAddresses {
+			entry.Result = utils.HideInternalAddresses(entry.Result)
 		}
 		entries = append(entries, entry)
 	}
@@ -449,9 +505,19 @@ func (s *Storage) addDNSHistory(ctx context.Context, item string, result interfa
 	if err != nil {
 		return fmt.Errorf("encode DNS history entry: %w", err)
 	}
+	if len(entryBytes) > maxHistoryEntryBytes {
+		return errHistoryEntryTooLarge
+	}
 
 	utils.Log.Info("redis history update", utils.Field("item", item))
 	return s.writeDNSHistory(ctx, item, string(entryBytes), resStr, force)
+}
+
+func (s *Storage) dnsHistoryTTL() time.Duration {
+	if s.DNSHistoryTTL <= 0 {
+		return defaultDNSHistoryTTL
+	}
+	return s.DNSHistoryTTL
 }
 
 func (s *Storage) writeDNSHistory(ctx context.Context, item, entry, normalizedResult string, force bool) error {
@@ -459,18 +525,14 @@ func (s *Storage) writeDNSHistory(ctx context.Context, item, entry, normalizedRe
 	if maxTargets < 1 {
 		maxTargets = defaultDNSHistoryMaxTargets
 	}
-	ttl := s.DNSHistoryTTL
-	if ttl <= 0 {
-		ttl = defaultDNSHistoryTTL
-	}
 	result, err := s.Client.Eval(
 		ctx,
 		writeDNSHistoryScript,
-		[]string{dnsHistoryTargetsKey, dnsHistoryKeyPrefix + item},
+		[]string{dnsHistoryTargetsKey, dnsHistoryKeyPrefix + item, "monitored_items"},
 		item,
 		maxTargets,
 		dnsHistoryKeyPrefix,
-		int64(ttl/time.Second),
+		int64(s.dnsHistoryTTL()/time.Second),
 		entry,
 		normalizedResult,
 		force, // go-redis encodes bools as "1"/"0"
@@ -628,15 +690,19 @@ func (s *Storage) migrateDNSHistoryRetention(ctx context.Context) error {
 	}
 
 	if len(targets) > 0 {
-		ttl := s.DNSHistoryTTL
-		if ttl <= 0 {
-			ttl = defaultDNSHistoryTTL
+		monitored, err := s.GetMonitoredItems(ctx)
+		if err != nil {
+			return fmt.Errorf("read monitored items: %w", err)
 		}
 		members := make([]interface{}, 0, len(targets))
 		pipe := s.Client.Pipeline()
 		for _, target := range targets {
 			members = append(members, target)
-			pipe.Expire(ctx, dnsHistoryKeyPrefix+target, ttl)
+			if slices.Contains(monitored, target) {
+				pipe.Persist(ctx, dnsHistoryKeyPrefix+target)
+			} else {
+				pipe.Expire(ctx, dnsHistoryKeyPrefix+target, s.dnsHistoryTTL())
+			}
 		}
 		pipe.SAdd(ctx, dnsHistoryTargetsKey, members...)
 		if _, err := pipe.Exec(ctx); err != nil {

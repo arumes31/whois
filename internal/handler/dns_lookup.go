@@ -15,16 +15,20 @@ import (
 )
 
 func (h *Handler) DNSLookup(c *echo.Context) error {
+	if !h.AppConfig.EnableDNS {
+		// Not 403: the browser code explains that status as an expired CSRF token.
+		return c.HTML(http.StatusNotFound, `<div class="alert-err">Error: DNS lookups are disabled</div>`)
+	}
 	domain := strings.TrimSpace(c.FormValue("domain"))
 	recordType := strings.ToUpper(strings.TrimSpace(c.FormValue("type")))
 	if recordType == "" {
 		recordType = "A"
 	}
-	target := utils.NormalizeTarget(domain)
+	target := utils.NormalizeDNSName(domain)
 	if !target.Valid || !target.Networkable {
 		return c.HTML(http.StatusBadRequest, `<div class="alert-err">Error: invalid DNS target</div>`)
 	}
-	if !utils.IsValidTarget(target.Host) {
+	if target.Kind != model.TargetKindDomain && !utils.IsValidTarget(target.Host) {
 		return c.HTML(http.StatusBadRequest, `<div class="alert-err">Error: lookups are disabled by server policy for this target</div>`)
 	}
 	isIP := target.Kind == model.TargetKindIPv4 || target.Kind == model.TargetKindIPv6

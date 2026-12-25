@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -263,6 +264,21 @@ func TestNewServer(t *testing.T) {
 		}
 		if !strings.Contains(csp, "connect-src 'self' ws://example.com:80") {
 			t.Fatalf("CSP missing exact same-origin WebSocket source: %q", csp)
+		}
+	})
+
+	t.Run("CSRFCookieIsSecureOverHTTPS", func(t *testing.T) {
+		for _, https := range []bool{false, true} {
+			req := httptest.NewRequest(http.MethodGet, "/login", nil)
+			if https {
+				req.TLS = &tls.ConnectionState{}
+			}
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			cookies := rec.Result().Cookies()
+			if len(cookies) != 1 || cookies[0].Name != "_csrf" || cookies[0].Secure != https {
+				t.Errorf("cookies with HTTPS %v = %v", https, cookies)
+			}
 		}
 	})
 

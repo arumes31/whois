@@ -218,3 +218,30 @@ func TestDialResolvedTargetSplitsTimeoutAcrossAddresses(t *testing.T) {
 		t.Fatalf("connected to %s", ip)
 	}
 }
+
+func TestNormalizeDNSName(t *testing.T) {
+	for input, want := range map[string]string{
+		"_dmarc.Example.com":                          "_dmarc.example.com",
+		" _sip._tcp.example.com. ":                    "_sip._tcp.example.com",
+		"selector1._domainkey.example.com":            "selector1._domainkey.example.com",
+		"_dmarc.b\u00fccher.example":                  "_dmarc.xn--bcher-kva.example",
+		"example.com":                                 "example.com",
+		"8.8.8.8":                                     "8.8.8.8",
+		"_dmarc":                                      "",
+		"_dmarc.10.0.0.1":                             "",
+		"_.example.com":                               "",
+		"_a..example.com":                             "",
+		"-a._tcp.example.com":                         "",
+		"<b>._tcp.example.com":                        "",
+		"_dmarc.under_score.example.com":              "",
+		"_x." + strings.Repeat("a.", 124) + "example": "",
+	} {
+		info := NormalizeDNSName(input)
+		if info.Valid != (want != "") || (info.Valid && info.Host != want) {
+			t.Errorf("NormalizeDNSName(%q) = %q, valid %v, want %q", input, info.Host, info.Valid, want)
+		}
+	}
+	if NormalizeTarget("_dmarc.example.com").Valid {
+		t.Error("a service name must not become a host to connect to")
+	}
+}

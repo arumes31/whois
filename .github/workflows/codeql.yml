@@ -10,11 +10,7 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.github/ISSUE_TEMPLATE/**'
+    # No path filter: main requires these checks, and a skipped workflow never reports them.
   schedule:
     - cron: "0 0 * * 0"
 

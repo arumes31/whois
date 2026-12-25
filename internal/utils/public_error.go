@@ -3,7 +3,9 @@ package utils
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
 )
@@ -81,4 +83,41 @@ func networkErrorText(err error) string {
 	default:
 		return "connection failed"
 	}
+}
+
+var (
+	// A word before a colon, such as the ip6: of an SPF record, is a match of its
+	// own, so it does not become part of the address.
+	addressPattern = regexp.MustCompile(`(?i)\w*[g-z_]\w*:|[0-9a-f:.]{3,}(%[\w.-]+)?`)
+	ipv4Pattern    = regexp.MustCompile(`\d+\.\d+\.\d+\.\d+`)
+)
+
+// HideInternalAddresses replaces private, loopback, link-local and
+// carrier-grade NAT addresses in text for visitors, such as the gateways in
+// ping and traceroute output. The ALLOW_* settings that open these ranges as
+// targets also show their addresses.
+func HideInternalAddresses(text string) string {
+	return addressPattern.ReplaceAllStringFunc(text, func(token string) string {
+		address, _, _ := strings.Cut(token, "%")
+		// Tools and records put punctuation next to addresses: "10.0.0.1:", "ip4:10.0.0.1".
+		for _, candidate := range []string{address, strings.TrimRight(address, ":.")} {
+			if addr, err := netip.ParseAddr(candidate); err == nil {
+				if isInternalAddress(addr) {
+					return "internal address" + address[len(candidate):]
+				}
+				return token
+			}
+		}
+		return ipv4Pattern.ReplaceAllStringFunc(token, func(ipv4 string) string {
+			if addr, err := netip.ParseAddr(ipv4); err == nil && isInternalAddress(addr) {
+				return "internal address"
+			}
+			return ipv4
+		})
+	})
+}
+
+func isInternalAddress(addr netip.Addr) bool {
+	meta := classifyIP(addr)
+	return !addressAllowed(meta) && (meta.IsPrivate || meta.IsLoopback || meta.IsLinkLocal || meta.IsCGNAT)
 }

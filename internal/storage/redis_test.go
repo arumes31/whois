@@ -835,38 +835,144 @@ func TestNormalizeData(t *testing.T) {
 }
 
 func TestRecordLoginFailureWindow(t *testing.T) {
-	mr, err := miniredis.Run()
+	mr := miniredis.RunT(t)
+	s := &Storage{Client: redis.NewClient(&redis.Options{Addr: mr.Addr()})}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	fail := func(after time.Duration, want int64) {
+		t.Helper()
+		mr.SetTime(start.Add(after))
+		if count, err := s.RecordLoginFailure(context.Background(), "203.0.113.9", time.Minute, 3); err != nil || count != want {
+			t.Fatalf("failure after %v: count %d, err %v, want %d", after, count, err, want)
+		}
+	}
+
+	// The third failure reaches the threshold and restarts the full window, the
+	// refused attempt after it does not.
+	fail(0, 1)
+	fail(25*time.Second, 2)
+	fail(50*time.Second, 3)
+	fail(105*time.Second, 4)
+	// Redis evicts only keys with a TTL to make room for cached lookups.
+	for _, key := range []string{loginFailuresKey, loginFailureExpiryKey} {
+		if ttl := mr.TTL(key); ttl != 0 {
+			t.Fatalf("%s has a TTL of %v, so Redis could evict lockouts", key, ttl)
+		}
+	}
+	fail(110*time.Second, 1)
+}
+
+func TestRecordLoginFailureClientLimit(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	expiry := make([]redis.Z, maxLoginFailureClients)
+	for i := range expiry {
+		expiry[i] = redis.Z{Score: float64(time.Now().Add(time.Hour).UnixMilli() + int64(i)), Member: fmt.Sprintf("client-%d", i)}
+	}
+	if err := s.Client.ZAdd(ctx, loginFailureExpiryKey, expiry...).Err(); err != nil {
+		t.Fatal(err)
+	}
+	client := s.Client.(*redis.Client)
+	if err := client.HSet(ctx, loginFailuresKey, "client-0", 1).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordLoginFailure(ctx, "203.0.113.9", 2*time.Hour, 3); err != nil {
+		t.Fatal(err)
+	}
+	if n := client.ZCard(ctx, loginFailureExpiryKey).Val(); n != maxLoginFailureClients {
+		t.Fatalf("%d clients tracked, want %d", n, maxLoginFailureClients)
+	}
+	if err := client.ZScore(ctx, loginFailureExpiryKey, "client-0").Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("the count that ends first was not dropped: %v", err)
+	}
+	if fields := client.HKeys(ctx, loginFailuresKey).Val(); len(fields) != 1 || fields[0] != "203.0.113.9" {
+		t.Fatalf("counts left after dropping one: %v", fields)
+	}
+}
+
+// Redis evicts only keys with a TTL, so a monitored target's history has none.
+func TestStorage_MonitoredHistoryIsKept(t *testing.T) {
+	s := setupMiniredis(t)
+	client := s.Client.(*redis.Client)
+	ctx := context.Background()
+	const target = "monitored.example"
+	key := dnsHistoryKeyPrefix + target
+	write := func(add func(context.Context, string, interface{}) error, i int) {
+		t.Helper()
+		if err := add(ctx, target, map[string]string{"TXT": fmt.Sprint(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Entries from before the update carry no marker.
+	for i := range 3 {
+		write(s.AddDNSHistory, i)
+	}
+	if _, err := s.AddMonitoredItemIfAbsent(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if ttl := client.TTL(ctx, key).Val(); ttl != -1 {
+		t.Fatalf("history of a new monitored target has a TTL of %v", ttl)
+	}
+	write(s.AddMonitoredDNSHistory, 3)
+	for i := range 150 {
+		write(s.AddDNSHistory, 1000+i)
+	}
+	raw, err := client.LRange(ctx, key, 0, -1).Result()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(mr.Close)
-	s := &Storage{Client: redis.NewClient(&redis.Options{Addr: mr.Addr()})}
+	if kept := strings.Count(strings.Join(raw, "\n"), `"scheduled":true`); len(raw) != 100 || kept != 4 {
+		t.Fatalf("%d entries with %d kept snapshots, want 100 with 4", len(raw), kept)
+	}
+
+	if ttl := client.TTL(ctx, key).Val(); ttl != -1 {
+		t.Fatalf("writes gave the monitored history a TTL of %v", ttl)
+	}
+	// Histories from before the update still have one.
+	if err := client.Expire(ctx, key, time.Hour).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSystemStats(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ttl := client.TTL(ctx, key).Val(); ttl != -1 {
+		t.Fatalf("the migration left the monitored history a TTL of %v", ttl)
+	}
+	if err := s.RemoveMonitoredItem(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if ttl := client.TTL(ctx, key).Val(); ttl <= 0 {
+		t.Fatalf("history of a removed target never expires: TTL %v", ttl)
+	}
+	// A check that was running during the removal must not change that.
+	write(s.AddMonitoredDNSHistory, 4)
+	if ttl := client.TTL(ctx, key).Val(); ttl <= 0 {
+		t.Fatalf("a late check made the history permanent: TTL %v", ttl)
+	}
+}
+
+func TestStorage_HistoryEntrySizeLimit(t *testing.T) {
+	s := setupMiniredis(t)
+	err := s.AddDNSHistory(context.Background(), "large.example", map[string]string{"TXT": strings.Repeat("x", maxHistoryEntryBytes)})
+	if !errors.Is(err, errHistoryEntryTooLarge) {
+		t.Fatalf("large entry error = %v", err)
+	}
+}
+
+func TestStorage_OldHistoryHidesInternalAddresses(t *testing.T) {
+	s := setupMiniredis(t)
 	ctx := context.Background()
-	key := loginFailureKeyPrefix + "203.0.113.9"
-
-	// Failures at 0s, 25s and 50s: the third reaches the threshold and must
-	// restart the full window instead of expiring 10s later.
-	for i := int64(1); i <= 3; i++ {
-		if i > 1 {
-			mr.FastForward(25 * time.Second)
-		}
-		if count, err := s.RecordLoginFailure(ctx, "203.0.113.9", time.Minute, 3); err != nil || count != i {
-			t.Fatalf("failure %d: count %d, err %v", i, count, err)
-		}
-	}
-	if ttl := mr.TTL(key); ttl != time.Minute {
-		t.Fatalf("lockout TTL %v did not restart at threshold", ttl)
-	}
-
-	// A key that lost its TTL is repaired on the next failure.
-	if err := mr.Set(key, "5"); err != nil {
+	if err := s.AddDNSHistory(ctx, "intranet.example", map[string][]string{"A": {"10.0.0.5"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordLoginFailure(ctx, "203.0.113.9", time.Minute, 10); err != nil {
-		t.Fatal(err)
-	}
-	if ttl := mr.TTL(key); ttl <= 0 {
-		t.Fatalf("missing TTL was not repaired: %v", ttl)
+	for _, hide := range []bool{false, true} {
+		s.HideInternalAddresses = hide
+		entries, err := s.GetDNSHistory(ctx, "intranet.example")
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("history = %v, err %v", entries, err)
+		}
+		if shown := strings.Contains(entries[0].Result, "10.0.0.5"); shown == hide {
+			t.Errorf("with HideInternalAddresses %v the entry is %s", hide, entries[0].Result)
+		}
 	}
 }
 
