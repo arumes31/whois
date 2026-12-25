@@ -48,7 +48,7 @@
 - **Subdomains:** found in Certificate Transparency logs and streamed as they are confirmed.
 - **Port scan, ping, traceroute:** open ports with banners; can require login.
 - **Subnet calculator:** exact IPv4/IPv6 math, no network queries.
-- **Monitoring:** scheduled DNS checks with a diff for every change, except very large ones.
+- **Monitoring:** scheduled DNS checks with a diff for every change, unless the record sets are very large.
 - **Access:** password login or Microsoft Entra ID for administrators, and an MCP server for AI assistants.
 - **No paid APIs, no CDNs:** checks run locally or against free public sources, and the app serves all its own UI files.
 
