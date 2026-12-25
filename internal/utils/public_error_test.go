@@ -77,17 +77,24 @@ func TestPublicErrorHidesFlattenedHTTPTimeout(t *testing.T) {
 
 func TestHideInternalAddresses(t *testing.T) {
 	for text, want := range map[string]string{
-		"From fd00::: icmp_seq=1, gateway fe80::.":            "From internal address: icmp_seq=1, gateway internal address.",
-		" 1  192.168.1.1  0.4 ms":                             " 1  internal address  0.4 ms",
-		"From 10.0.0.1: icmp_seq=1 (New nexthop: 172.16.0.1)": "From internal address: icmp_seq=1 (New nexthop: internal address)",
-		"64 bytes from fe80::1%eth0: icmp_seq=1":              "64 bytes from internal address: icmp_seq=1",
-		" 2  100.64.0.1  1.2 ms":                              " 2  internal address  1.2 ms",
-		"v=spf1 ip4:10.0.0.0/8 ip6:fd00::1 ip4:8.8.8.8":       "v=spf1 ip4:internal address/8 ip6:internal address ip4:8.8.8.8",
-		"ipv6:fd00::1 IP6:fd00::2 gw:fd00::3 node:10.0.0.1":   "ipv6:internal address IP6:internal address gw:internal address node:internal address",
-		"::ffff:10.0.0.1":                                     "internal address",
-		"64 bytes from 8.8.8.8: icmp_seq=1 ttl=114":           "64 bytes from 8.8.8.8: icmp_seq=1 ttl=114",
-		"2606:4700:4700::1111 at 10:00:00, v1.10.0.0.1x":      "2606:4700:4700::1111 at 10:00:00, v1.10.0.0.1x",
-		"dead beef cafe":                                      "dead beef cafe",
+		"From fd00::: icmp_seq=1, gateway fe80::.":                     "From internal address: icmp_seq=1, gateway internal address.",
+		" 1  192.168.1.1  0.4 ms":                                      " 1  internal address  0.4 ms",
+		"From 10.0.0.1: icmp_seq=1 (New nexthop: 172.16.0.1)":          "From internal address: icmp_seq=1 (New nexthop: internal address)",
+		"64 bytes from fe80::1%eth0: icmp_seq=1":                       "64 bytes from internal address: icmp_seq=1",
+		" 2  100.64.0.1  1.2 ms":                                       " 2  internal address  1.2 ms",
+		"v=spf1 ip4:10.0.0.0/8 ip6:fd00::1 ip4:8.8.8.8":                "v=spf1 ip4:internal address/8 ip6:internal address ip4:8.8.8.8",
+		"ipv6:fd00::1 IP6:fd00::2 gw:fd00::3 node:10.0.0.1":            "ipv6:internal address IP6:internal address gw:internal address node:internal address",
+		"::ffff:10.0.0.1":                                              "internal address",
+		"64 bytes from 8.8.8.8: icmp_seq=1 ttl=114":                    "64 bytes from 8.8.8.8: icmp_seq=1 ttl=114",
+		"2606:4700:4700::1111 at 10:00:00, v1.10.0.0.1x":               "2606:4700:4700::1111 at 10:00:00, v1.10.0.0.1x",
+		"dead beef cafe":                                               "dead beef cafe",
+		"fd00::1... fd00::1.: fe80::1:: fd00:::. ::1...":               "internal address... internal address.: internal address:: internal address:. internal address...",
+		"fd00:1:2:3:4:5:6:7... ::ffff:10.0.0.1...":                     "internal address... internal address...",
+		"dc:fd00::10 dc:fd00:1:2:3:4:5:6:7 2:fd00::/8":                 "dc:internal address dc:internal address 2:internal address/8",
+		":fd00::1 .fd00::1 fd00::1.53 10.0.0.1:53 fd00:1:2:3:4:5:6::.": ":internal address .internal address internal address.53 internal address:53 internal address.",
+		"8.8.8.8:10.0.0.1 a10.0.0.1 fe80::1%eth0.":                     "8.8.8.8:internal address ainternal address internal address",
+		"2606:4700::1111... 2606:4700::1%eth0 8.8.8.8...":              "2606:4700::1111... 2606:4700::1%eth0 8.8.8.8...",
+		"64:ff9b::808:808 100::1 00:1a:2b:3c:4d:5e 10.0.0.256":         "64:ff9b::808:808 100::1 00:1a:2b:3c:4d:5e 10.0.0.256",
 	} {
 		if got := HideInternalAddresses(text); got != want {
 			t.Errorf("HideInternalAddresses(%q) = %q, want %q", text, got, want)

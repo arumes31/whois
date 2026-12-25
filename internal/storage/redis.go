@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -399,11 +398,41 @@ func (s *Storage) GetDNSHistory(ctx context.Context, item string) ([]model.Histo
 			continue
 		}
 		if s.HideInternalAddresses {
-			entry.Result = utils.HideInternalAddresses(entry.Result)
+			entry.Result = hideInternalAddressesInJSON(entry.Result)
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+// hideInternalAddressesInJSON filters the decoded strings, because JSON writes
+// characters such as "<" as an escape that looks like a part of the address.
+func hideInternalAddressesInJSON(result string) string {
+	var value interface{}
+	if json.Unmarshal([]byte(result), &value) != nil {
+		return utils.HideInternalAddresses(result)
+	}
+	encoded, err := json.Marshal(hideInternalAddressesInValue(value))
+	if err != nil {
+		return utils.HideInternalAddresses(result)
+	}
+	return string(encoded)
+}
+
+func hideInternalAddressesInValue(value interface{}) interface{} {
+	switch v := value.(type) {
+	case string:
+		return utils.HideInternalAddresses(v)
+	case []interface{}:
+		for i := range v {
+			v[i] = hideInternalAddressesInValue(v[i])
+		}
+	case map[string]interface{}:
+		for key := range v {
+			v[key] = hideInternalAddressesInValue(v[key])
+		}
+	}
+	return value
 }
 
 func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model.HistoryEntry, []string, error) {
@@ -635,6 +664,21 @@ func (s *Storage) countLiveDNSHistoryTargets(ctx context.Context) (int64, error)
 	return count, nil
 }
 
+// migrateDNSHistoryScript reads the monitored list itself, so a target that is
+// added or removed at the same time gets the right retention.
+const migrateDNSHistoryScript = `
+for i = 3, #KEYS do
+    local target = ARGV[i - 1]
+    if redis.call("LPOS", KEYS[1], target) then
+        redis.call("PERSIST", KEYS[i])
+    else
+        redis.call("EXPIRE", KEYS[i], ARGV[1])
+    end
+    redis.call("SADD", KEYS[2], target)
+end
+return #KEYS - 2
+`
+
 // migrateDNSHistoryRetention incrementally discovers legacy history keys,
 // registers untracked targets, and adds the configured TTL. Work and memory are
 // capped per call so a large pre-policy keyspace cannot stall a stats request.
@@ -692,22 +736,13 @@ func (s *Storage) migrateDNSHistoryRetention(ctx context.Context) error {
 	}
 
 	if len(targets) > 0 {
-		monitored, err := s.GetMonitoredItems(ctx)
-		if err != nil {
-			return fmt.Errorf("read monitored items: %w", err)
-		}
-		members := make([]interface{}, 0, len(targets))
-		pipe := s.Client.Pipeline()
+		keys := []string{"monitored_items", dnsHistoryTargetsKey}
+		args := []interface{}{int64(s.dnsHistoryTTL() / time.Second)}
 		for _, target := range targets {
-			members = append(members, target)
-			if slices.Contains(monitored, target) {
-				pipe.Persist(ctx, dnsHistoryKeyPrefix+target)
-			} else {
-				pipe.Expire(ctx, dnsHistoryKeyPrefix+target, s.dnsHistoryTTL())
-			}
+			keys = append(keys, dnsHistoryKeyPrefix+target)
+			args = append(args, target)
 		}
-		pipe.SAdd(ctx, dnsHistoryTargetsKey, members...)
-		if _, err := pipe.Exec(ctx); err != nil {
+		if err := s.Client.Eval(ctx, migrateDNSHistoryScript, keys, args...).Err(); err != nil {
 			return fmt.Errorf("migrate DNS history retention: %w", err)
 		}
 	}

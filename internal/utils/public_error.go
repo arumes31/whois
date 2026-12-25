@@ -90,6 +90,7 @@ var (
 	// own, so it does not become part of the address.
 	addressPattern = regexp.MustCompile(`(?i)\w*[g-z_]\w*:|[0-9a-f:.]{3,}(%[\w.-]+)?`)
 	ipv4Pattern    = regexp.MustCompile(`\d+\.\d+\.\d+\.\d+`)
+	globalIPv6     = netip.MustParsePrefix("2000::/3")
 )
 
 // HideInternalAddresses replaces private, loopback, link-local and
@@ -98,24 +99,69 @@ var (
 // targets also show their addresses.
 func HideInternalAddresses(text string) string {
 	return addressPattern.ReplaceAllStringFunc(text, func(token string) string {
-		address, _, _ := strings.Cut(token, "%")
-		// Tools and records put punctuation next to addresses: "10.0.0.1:", "ip4:10.0.0.1".
-		// Only one character is removed, because an address can end in "::".
-		for _, candidate := range []string{address, strings.TrimSuffix(address, ":"), strings.TrimSuffix(address, ".")} {
-			if addr, err := netip.ParseAddr(candidate); err == nil {
-				if isInternalAddress(addr) {
-					return "internal address" + address[len(candidate):]
-				}
-				return token
-			}
+		rest, zone, _ := strings.Cut(token, "%")
+		if zone != "" {
+			zone = "%" + zone
 		}
-		return ipv4Pattern.ReplaceAllStringFunc(token, func(ipv4 string) string {
+		var shown strings.Builder
+		for rest != "" {
+			addr, end := leadingAddress(rest)
+			switch {
+			case end > 0 && isInternalAddress(addr):
+				shown.WriteString("internal address")
+				if end == len(rest) {
+					zone = ""
+				}
+			case end > 0 && (addr.Is4() || addr.IsPrivate() || globalIPv6.Contains(addr)):
+				shown.WriteString(rest[:end])
+			default:
+				// Not an address, or its first group is a word, such as "dc:" in "dc:fd00::1".
+				if end = strings.IndexAny(rest, ":.") + 1; end == 0 {
+					end = len(rest)
+				}
+				shown.WriteString(rest[:end])
+			}
+			rest = rest[end:]
+		}
+		// An IPv4 address can also follow a letter directly, as in "a10.0.0.1".
+		return ipv4Pattern.ReplaceAllStringFunc(shown.String(), func(ipv4 string) string {
 			if addr, err := netip.ParseAddr(ipv4); err == nil && isInternalAddress(addr) {
 				return "internal address"
 			}
 			return ipv4
-		})
+		}) + zone
 	})
+}
+
+// leadingAddress returns the longest address that text starts with and its
+// length, or 0. Only a colon or a full stop can follow the address.
+func leadingAddress(text string) (netip.Addr, int) {
+	if strings.HasPrefix(text, ":::") {
+		return netip.Addr{}, 0
+	}
+	// An address has at most eight colons and three full stops. Looking no
+	// further keeps the time linear for long texts from a DNS server.
+	limit, colons, dots := 0, 0, 0
+	for ; limit < len(text); limit++ {
+		switch text[limit] {
+		case ':':
+			colons++
+		case '.':
+			dots++
+		}
+		if colons > 8 || dots > 3 {
+			break
+		}
+	}
+	for end := limit; end > 1; end-- {
+		if end < len(text) && text[end] != ':' && text[end] != '.' {
+			continue
+		}
+		if addr, err := netip.ParseAddr(text[:end]); err == nil {
+			return addr, end
+		}
+	}
+	return netip.Addr{}, 0
 }
 
 func isInternalAddress(addr netip.Addr) bool {
