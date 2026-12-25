@@ -108,29 +108,29 @@ func (h *Handler) HandleWS(c *echo.Context) error {
 		utils.Field("user_agent", c.Request().UserAgent()),
 	)
 
-	clientIP := utils.ExtractIP(c, utils.ProxyConfig{
+	clientKey := utils.ClientKey(utils.ExtractIP(c, utils.ProxyConfig{
 		TrustProxy:    h.AppConfig.TrustProxy,
 		UseCloudflare: h.AppConfig.UseCloudflare,
-	})
-	if err := h.reserveWebSocket(clientIP); err != nil {
+	}))
+	if err := h.reserveWebSocket(clientKey); err != nil {
 		return err
 	}
 
 	ws, err := h.Upgrader.Upgrade(c.Response(), c.Request(), nil)
 	if err != nil {
-		h.releaseWebSocket(clientIP, nil)
+		h.releaseWebSocket(clientKey, nil)
 		return nil
 	}
 	h.wsConnMu.Lock()
 	if h.wsClosing {
 		h.wsConnMu.Unlock()
 		_ = ws.Close()
-		h.releaseWebSocket(clientIP, nil)
+		h.releaseWebSocket(clientKey, nil)
 		return nil
 	}
 	h.wsConns[ws] = struct{}{}
 	h.wsConnMu.Unlock()
-	defer h.releaseWebSocket(clientIP, ws)
+	defer h.releaseWebSocket(clientKey, ws)
 	ws.SetReadLimit(maxWSMessageBytes)
 	writer := &wsWriter{conn: ws}
 	ctx, cancel := context.WithCancel(c.Request().Context())

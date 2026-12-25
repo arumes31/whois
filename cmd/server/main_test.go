@@ -315,6 +315,27 @@ func TestNewServer(t *testing.T) {
 		}
 	})
 
+	t.Run("RateLimitsShareOneIPv6Network", func(t *testing.T) {
+		// The route limits stay at 20 requests or fewer, so the global limit
+		// (burst 20) cannot be what refuses them.
+		for i, tt := range []struct {
+			path     string
+			requests int
+		}{{"/livez", 200}, {"/auth/entra/login", 10}, {"/history", 20}} {
+			limited := false
+			for host := 1; host <= tt.requests && !limited; host++ {
+				req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+				req.RemoteAddr = fmt.Sprintf("[2001:db8:0:%x::%x]:43210", i+1, host)
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				limited = rec.Code == http.StatusTooManyRequests
+			}
+			if !limited {
+				t.Errorf("%s accepted %d requests from one /64", tt.path, tt.requests)
+			}
+		}
+	})
+
 	t.Run("GlobalRateLimitRejectsBurst", func(t *testing.T) {
 		limited := false
 		for range 25 {

@@ -200,8 +200,10 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		// BulkUpload independently keeps the actual file at 2 MiB.
 		LimitBytes: 3 << 20,
 	}))
+	clientKey := func(c *echo.Context) (string, error) { return utils.ClientKey(c.RealIP()), nil }
 	e.Use(middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
-		Store: middleware.NewRateLimiterMemoryStore(20),
+		IdentifierExtractor: clientKey,
+		Store:               middleware.NewRateLimiterMemoryStore(20),
 	}))
 
 	// Secure Headers
@@ -307,6 +309,7 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 	// Login attempts get a stricter per-IP budget than the global limiter. The
 	// handler additionally refuses clients after repeated failures via Redis.
 	loginLimiter := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		IdentifierExtractor: clientKey,
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 			Rate:      5.0 / 60.0,
 			Burst:     5,
@@ -323,6 +326,7 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 	e.GET("/scanner", h.Scanner, h.ScanLoginRequired)
 	e.POST("/scan", h.Scan, h.ScanLoginRequired)
 	readOnlyDataLimiter := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		IdentifierExtractor: clientKey,
 		Store: middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
 			Rate:      2,
 			Burst:     10,
