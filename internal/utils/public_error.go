@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strings"
 	"syscall"
 )
@@ -85,83 +84,115 @@ func networkErrorText(err error) string {
 	}
 }
 
-var (
-	// A word before a colon, such as the ip6: of an SPF record, is a match of its
-	// own, so it does not become part of the address.
-	addressPattern = regexp.MustCompile(`(?i)\w*[g-z_]\w*:|[0-9a-f:.]{3,}(%[\w.-]+)?`)
-	ipv4Pattern    = regexp.MustCompile(`\d+\.\d+\.\d+\.\d+`)
-	globalIPv6     = netip.MustParsePrefix("2000::/3")
-)
+var globalIPv6 = netip.MustParsePrefix("2000::/3")
 
 // HideInternalAddresses replaces private, loopback, link-local and
 // carrier-grade NAT addresses in text for visitors, such as the gateways in
 // ping and traceroute output. The ALLOW_* settings that open these ranges as
 // targets also show their addresses.
+//
+// It looks for an address at every position, because records put words, numbers
+// and punctuation right next to one. A longer dotted number that contains a
+// private address, such as a version, is therefore changed too.
 func HideInternalAddresses(text string) string {
-	return addressPattern.ReplaceAllStringFunc(text, func(token string) string {
-		rest, zone, _ := strings.Cut(token, "%")
-		if zone != "" {
-			zone = "%" + zone
-		}
-		var shown strings.Builder
-		for rest != "" {
-			addr, end := leadingAddress(rest)
-			switch {
-			case end > 0 && isInternalAddress(addr):
-				shown.WriteString("internal address")
-				if end == len(rest) {
-					zone = ""
+	var shown strings.Builder
+	copied := 0     // text before this index is in shown
+	separator := -1 // an address can start here, whatever comes before
+	for i := 0; i < len(text); {
+		addr, length := addressAt(text, i, i == separator)
+		switch {
+		case length > 0 && isInternalAddress(addr):
+			shown.WriteString(text[copied:i])
+			shown.WriteString("internal address")
+			i += length
+			if addr.Is6() && i < len(text) && text[i] == '%' {
+				for i++; i < len(text) && (isWordByte(text[i]) || text[i] == '.' || text[i] == '-'); i++ {
 				}
-			case end > 0 && (addr.Is4() || addr.IsPrivate() || globalIPv6.Contains(addr)):
-				shown.WriteString(rest[:end])
-			default:
-				// Not an address, or its first group is a word, such as "dc:" in "dc:fd00::1".
-				if end = strings.IndexAny(rest, ":.") + 1; end == 0 {
-					end = len(rest)
+			}
+			copied = i
+		case length > 0 && addr.Is6() && (addr.IsPrivate() || globalIPv6.Contains(addr)):
+			i += length // a part of it, such as the end of 2001:db8:0::1, is not an address
+		default:
+			i++
+			// The digits of an escaped byte, \009 in DNS text or %20 in a URL, do not
+			// belong to an address that follows them.
+			if escape := escapeLength(text[i-1:]); escape > 0 {
+				if addr, length := addressAt(text, i, true); length == 0 || !isInternalAddress(addr) {
+					i += escape
+					separator = i
 				}
-				shown.WriteString(rest[:end])
 			}
-			rest = rest[end:]
 		}
-		// An IPv4 address can also follow a letter directly, as in "a10.0.0.1".
-		return ipv4Pattern.ReplaceAllStringFunc(shown.String(), func(ipv4 string) string {
-			if addr, err := netip.ParseAddr(ipv4); err == nil && isInternalAddress(addr) {
-				return "internal address"
-			}
-			return ipv4
-		}) + zone
-	})
+	}
+	if copied == 0 {
+		return text
+	}
+	return shown.String() + text[copied:]
 }
 
-// leadingAddress returns the longest address that text starts with and its
-// length, or 0. Only a colon or a full stop can follow the address.
-func leadingAddress(text string) (netip.Addr, int) {
-	if strings.HasPrefix(text, ":::") {
+// escapeLength returns the number of characters after the backslash or percent
+// sign that text starts with, or 0 when it does not start with an escape.
+func escapeLength(text string) int {
+	switch {
+	case len(text) > 3 && text[0] == '\\' && isDigit(text[1]) && isDigit(text[2]) && isDigit(text[3]):
+		return 3
+	case len(text) > 2 && text[0] == '%' && isHexByte(text[1]) && isHexByte(text[2]):
+		return 2
+	}
+	return 0
+}
+
+// addressAt returns the longest address that starts at index i and its length,
+// or 0. An address can follow a letter, as in "a10.0.0.1", but an IPv6 address
+// not the letters a to f, because "::1" in "dead::1" is not an address.
+func addressAt(text string, i int, separated bool) (netip.Addr, int) {
+	c := text[i]
+	if !isHexByte(c) && c != ':' {
 		return netip.Addr{}, 0
 	}
-	// An address has at most eight colons and three full stops. Looking no
-	// further keeps the time linear for long texts from a DNS server.
-	limit, colons, dots := 0, 0, 0
-	for ; limit < len(text); limit++ {
-		switch text[limit] {
-		case ':':
+	afterDigit := !separated && i > 0 && isDigit(text[i-1])
+	afterHex := !separated && i > 0 && isHexByte(text[i-1])
+
+	// An address has at most eight colons, then at most three full stops. Looking
+	// no further keeps the time linear for long texts from a DNS server.
+	limit, colons, dots := i, 0, 0
+	for ; limit < len(text) && limit-i < 45; limit++ {
+		if text[limit] == ':' {
 			colons++
-		case '.':
+		} else if text[limit] == '.' {
 			dots++
+		} else if !isHexByte(text[limit]) {
+			break
 		}
-		if colons > 8 || dots > 3 {
+		if colons > 8 || dots > 3 || dots > 0 && text[limit] == ':' {
 			break
 		}
 	}
-	for end := limit; end > 1; end-- {
-		if end < len(text) && text[end] != ':' && text[end] != '.' {
+	if afterDigit || (colons < 2 && dots < 3) || strings.HasPrefix(text[i:], ":::") {
+		return netip.Addr{}, 0
+	}
+	for end := limit; end > i+1; end-- {
+		// Only an address that ends in an IPv4 address can have a letter after it.
+		if end < len(text) && (isDigit(text[end]) || dots < 3 && isHexByte(text[end])) {
 			continue
 		}
-		if addr, err := netip.ParseAddr(text[:end]); err == nil {
-			return addr, end
+		if addr, err := netip.ParseAddr(text[i:end]); err == nil && (addr.Is4() || !afterHex) {
+			return addr, end - i
 		}
 	}
 	return netip.Addr{}, 0
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+func isHexByte(c byte) bool {
+	return isDigit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+func isWordByte(c byte) bool {
+	return isDigit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
 }
 
 func isInternalAddress(addr netip.Addr) bool {
