@@ -4,9 +4,9 @@
   <img alt="WHOIS: one target, every network fact, streamed live" src=".github/assets/banner-light.svg" width="100%">
 </picture>
 
-**Self-hosted network diagnostics: paste a domain, URL, IP or CIDR and get WHOIS/RDAP, DNS, TLS, HTTP, CT, GeoIP and port results streamed live.**
+**Self-hosted network diagnostics: WHOIS, DNS, TLS, HTTP and port scans, streamed live.**
 
-[Quick start](#quick-start) · [Docs](docs/) · [Docker](#docker-ghcr) · [MCP](#mcp-server) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Docs](docs/) · [Docker](#docker-ghcr) · [MCP](#mcp-server) · [Changelog](CHANGELOG.md)
 
 [![CI][ci-badge]][ci] [![GHCR][ghcr-badge]][ghcr] [![Go][go-badge]][gomod] [![License][license-badge]](LICENSE) [![Stars][stars-badge]][stargazers]
 
@@ -14,7 +14,7 @@
 
 <div align="center">
   <img src=".github/assets/demo.webp" alt="A scan of github.com at 1920×1080: WHOIS, DNSSEC chain, DNS block lists, then the HTTP inspector with firewall, tech stack and social tags" width="100%">
-  <br><sub>A scan of <code>github.com</code>, recorded at 1920×1080. regenerate with <a href="scripts/record-demo.mjs"><code>scripts/record-demo.mjs</code></a></sub>
+  <br><sub>A live scan of <code>github.com</code>. <a href=".github/assets/README.md#demo-recording">How it was recorded</a></sub>
 </div>
 
 <details>
@@ -28,7 +28,7 @@
 - [MCP server](#mcp-server)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
-- [Security](#security)
+- [Community and support](#community-and-support)
 - [Star history](#star-history)
 - [License](#license)
 
@@ -41,19 +41,16 @@
   <img alt="Six feature cards: live lookups, DNS and DNSSEC, HTTP inspector, TLS score, monitoring and history, MCP for agents" src=".github/assets/features-light.svg" width="100%">
 </picture>
 
-| | Capability | Details |
-|---|---|---|
-| 🔍 | **Multi-vector lookup** | WHOIS/RDAP, DNS (A, AAAA, MX, NS, TXT, CAA, SPF, DMARC, DS, DNSKEY) with resolver evidence and TTLs, and local GeoIP. |
-| 🔏 | **DNSSEC chain & block lists** | Checks that the parent DS matches a published DNSKEY, and asks 10 public filtering resolvers (Quad9, Cloudflare, AdGuard, CleanBrowsing, OpenDNS, DNS4EU, Control D) whether they block the domain. |
-| 🔐 | **TLS & HTTP posture** | Certificate chain, SANs, TLS versions, OCSP, redirects, timings, cookies, CORS, security headers, robots.txt and security.txt, graded A–F. |
-| 🧱 | **Site fingerprint** | Firewall/CDN detection, inferred tech stack, Open Graph/Twitter tags, favicon, link counts and sitemap.xml. |
-| 🌐 | **Subdomain discovery** | Certificate Transparency logs, streamed as they are confirmed. |
-| 🛡️ | **Port scan, ping, traceroute** | Open ports with banners; can require login on public deployments. |
-| 🧮 | **Subnet calculator** | Exact IPv4/IPv6 math on the server, no network queries. |
-| 📈 | **Monitoring** | Scheduled DNS checks with unified-diff change history. |
-| 🔑 | **Microsoft Entra ID sign-in** | Optional single sign-on for the admin area, limited to one App Role. |
-| 🤖 | **MCP server** | Lets AI assistants run lookups and manage monitoring through `/mcp`. |
-| 📦 | **No paid APIs, no CDNs** | Every check runs locally or against free public sources; all UI assets are served by the app. |
+- **Lookups:** WHOIS/RDAP and DNS (A, AAAA, MX, NS, TXT, CAA, SPF, DMARC, DS, DNSKEY) with resolver evidence and TTLs, plus local GeoIP.
+- **DNSSEC and block lists:** checks the parent DS against the published DNSKEY, and asks 10 public filtering resolvers whether they block the domain.
+- **TLS and HTTP:** certificate chain, protocol versions, OCSP, redirects, cookies, CORS and security headers, graded A to F.
+- **Site fingerprint:** firewall/CDN, tech stack, social tags, favicon, link counts, robots.txt, security.txt and sitemap.
+- **Subdomains:** found in Certificate Transparency logs and streamed as they are confirmed.
+- **Port scan, ping, traceroute:** open ports with banners; can require login.
+- **Subnet calculator:** exact IPv4/IPv6 math, no network queries.
+- **Monitoring:** scheduled DNS checks with a diff for every change.
+- **Access:** password login or Microsoft Entra ID for administrators, and an MCP server for AI assistants.
+- **No paid APIs, no CDNs:** checks run locally or against free public sources, and the app serves all its own UI files.
 
 ## How it works
 
@@ -62,17 +59,22 @@
   <img alt="Four steps: enter a target, it is validated and resolved behind an SSRF guard, checks run in parallel, results stream to your browser" src=".github/assets/how-it-works-light.svg" width="100%">
 </picture>
 
-One Go binary serves the UI, the API, `/ws` and `/mcp`. Each target fans out to parallel modules, and each result is pushed to the browser as soon as it is ready. Every outbound connection is resolved once, checked against the private/reserved IP policy and dialed by pinned address, so redirects and DNS rebinding cannot reach your internal network. Details: [docs/diagnostics.md](docs/diagnostics.md).
+One Go binary validates your target and refuses private or reserved addresses. The checks then run in parallel, and each result reaches the browser as soon as it is ready. Connections to targets go to the address that was checked, so redirects and DNS rebinding cannot reach your internal network ([details](docs/diagnostics.md)).
 
 ## Quick start
 
 ```bash
 git clone https://github.com/arumes31/whois && cd whois
-cp .env.example .env   # then set CONFIG_USER, CONFIG_PASS, SECRET_KEY and REDIS_PASSWORD (openssl rand -hex 32)
+cp .env.example .env   # then fill in 4 values
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
+In `.env`, set `CONFIG_USER` (not `admin`), `CONFIG_PASS` (12+ characters), `SECRET_KEY` and `REDIS_PASSWORD`. Generate the last two with `openssl rand -hex 32`. Compose refuses to start until all four are set.
+
 Open **http://localhost:14400**.
+
+> [!IMPORTANT]
+> Port scans, ping and traceroute are open to every visitor by default. Set `SCANS_REQUIRE_LOGIN=true` before you expose the dashboard beyond your own machine, and scan only targets you are authorized to test.
 
 ## Installation
 
@@ -99,16 +101,6 @@ volumes:
   whois_data:                     # downloaded GeoIP/OUI databases
 ```
 
-### Update an existing installation
-
-Back up the existing database and application volumes first. Keep the current `.env`; make sure `REDIS_PASSWORD` is set before running Compose. If Redis already uses a password, retain that value so both services continue to agree. Check the configuration without printing credentials:
-
-```bash
-docker compose -f docker-compose.ghcr.yml config --quiet
-docker compose -f docker-compose.ghcr.yml pull
-docker compose -f docker-compose.ghcr.yml up -d --no-build
-```
-
 <details>
 <summary><code>docker run</code> alternative (without the Compose hardening)</summary>
 
@@ -129,18 +121,22 @@ Compose publishes the app on `127.0.0.1:14400` only. Set `WHOIS_BIND_ADDRESS` wh
 
 | Tag | Use |
 |---|---|
-| `latest` | Latest `main` build that passed the full CI gate |
+| `latest`, `edge` | Newest `main` build that passed the full CI gate |
 | `sha-<commit>` | One exact commit (full SHA), recommended for production pinning |
-| `X.Y.Z`, `X.Y` | Published when a `vX.Y.Z` release tag is pushed |
+| `X.Y.Z`, `X.Y` | Published with each `vX.Y.Z` release (none yet) |
 
 **Architectures:** `linux/amd64`, `linux/arm64`. Each published digest has been scanned and carries an SBOM and SLSA provenance.
 
-**Update:** back up the `redis_data` volume, then `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`.
+**Update:** back up the `redis_data` and `whois_data` volumes and keep your `.env`. Installations from before December 2026 must also set `REDIS_PASSWORD`.
+
+```bash
+docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d
+```
 
 <details>
 <summary>Troubleshooting</summary>
 
-- **Compose refuses to start:** `CONFIG_USER`, `CONFIG_PASS` and `SECRET_KEY` must be set in `.env`; production also rejects placeholder values.
+- **Compose refuses to start:** `CONFIG_USER`, `CONFIG_PASS`, `SECRET_KEY` and `REDIS_PASSWORD` must be set in `.env`; production also rejects placeholder values.
 - **WebSocket stays disconnected behind a proxy:** forward the `Upgrade`/`Connection` headers and set `ALLOWED_DOMAIN` ([docs/operations.md](docs/operations.md#reverse-proxy-nginx)).
 - **`/readyz` returns 503:** Redis is unreachable; check `docker compose logs -f redis`.
 - **`denied` on pull:** the package is public; run `docker logout ghcr.io` to drop stale credentials.
@@ -154,7 +150,7 @@ Compose publishes the app on `127.0.0.1:14400` only. Set `WHOIS_BIND_ADDRESS` wh
 <summary><b>Build from source with Docker</b></summary>
 
 ```bash
-cp .env.example .env   # set CONFIG_USER, CONFIG_PASS, SECRET_KEY
+cp .env.example .env   # set CONFIG_USER, CONFIG_PASS, SECRET_KEY and REDIS_PASSWORD
 docker compose up -d --build
 ```
 
@@ -179,6 +175,7 @@ All settings are environment variables. The full list is in [docs/configuration.
 |---|---|---|---|
 | `SECRET_KEY` | - | **yes** | Session signing key, 32+ random bytes |
 | `CONFIG_USER` / `CONFIG_PASS` | - | **yes** | Administrator login; changed values and 12+ character password in production |
+| `REDIS_PASSWORD` | - | **yes** in Compose | Password shared by the app and the bundled Redis |
 | `WHOIS_BIND_ADDRESS` | `127.0.0.1` | no | Host address Compose publishes on |
 | `WHOIS_PORT` | `14400` | no | Host port Compose publishes on |
 | `SESSION_COOKIE_SECURE` | `false` in Compose | no | Set `true` behind HTTPS |
@@ -218,9 +215,11 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), t
 
 <a href="https://github.com/arumes31/whois/graphs/contributors"><img src="https://contrib.rocks/image?repo=arumes31/whois" alt="Contributors"></a>
 
-## Security
+## Community and support
 
-The app connects to targets that users type in, so SSRF protection, CSRF tokens, strict CSP and rate limits are built in ([docs/security.md](docs/security.md)). Port scans, ping and traceroute are open to anonymous visitors by default. Set `SCANS_REQUIRE_LOGIN=true` whenever the dashboard is reachable beyond loopback. Use it only against targets you are authorized to test. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **Questions and bugs:** [open an issue](https://github.com/arumes31/whois/issues/new/choose).
+- **Vulnerabilities:** report them privately as described in [SECURITY.md](SECURITY.md). The built-in protections are listed in [docs/security.md](docs/security.md).
+- **Conduct:** everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Star history
 
@@ -237,8 +236,8 @@ The app connects to targets that users type in, so SSRF protection, CSRF tokens,
 
 <p align="right"><a href="#readme-top">Back to top ↑</a></p>
 
-[ci]: https://github.com/arumes31/whois/actions/workflows/go-ci.yml?query=branch%3Amain
-[ci-badge]: https://img.shields.io/github/actions/workflow/status/arumes31/whois/go-ci.yml?branch=main&style=flat-square&labelColor=black&logo=githubactions&logoColor=white&label=CI
+[ci]: https://github.com/arumes31/whois/actions/workflows/docker-publish.yml?query=branch%3Amain
+[ci-badge]: https://img.shields.io/github/actions/workflow/status/arumes31/whois/docker-publish.yml?branch=main&style=flat-square&labelColor=black&logo=githubactions&logoColor=white&label=CI
 [ghcr]: https://github.com/arumes31/whois/pkgs/container/whois
 [ghcr-badge]: https://img.shields.io/badge/ghcr.io-arumes31%2Fwhois-24e98f?style=flat-square&labelColor=black&logo=docker&logoColor=white
 [gomod]: https://github.com/arumes31/whois/blob/main/go.mod

@@ -15,7 +15,7 @@ The local and GHCR definitions both inherit their hardened runtime contract from
 
 ```bash
 cp .env.example .env
-# Set CONFIG_USER, CONFIG_PASS, and SECRET_KEY in .env as shown above.
+# Set CONFIG_USER, CONFIG_PASS, SECRET_KEY and REDIS_PASSWORD in .env.
 docker compose -f docker-compose.ghcr.yml config
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d --no-build
