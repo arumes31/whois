@@ -62,7 +62,7 @@ func (h *Handler) newMCPServer(write bool) *mcp.Server {
 				return nil, nil, errors.New("DNS is disabled on this server")
 			}
 			target := utils.NormalizeTarget(in.Target)
-			if !target.Valid || !target.Networkable {
+			if !target.Valid || !target.Networkable || !utils.IsValidTarget(target.Host) {
 				return nil, nil, errors.New("invalid DNS target")
 			}
 			recordType := strings.ToUpper(strings.TrimSpace(in.Type))
