@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="t">
 <title id="t">WHOIS features: live lookups, DNS and DNSSEC, HTTP inspector, TLS score, monitoring and history, MCP for agents</title>
 <defs>
-  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#0f9d58" opacity="0.08"/></pattern>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#0f9d58" opacity="0.06"/></pattern>
   <clipPath id="frame"><rect width="1280" height="520" rx="16"/></clipPath>
   <style>
     .a { transform-box: fill-box; transform-origin: center; }
@@ -51,7 +51,7 @@
       <path class="a lift" d="M16 22v-6a8 8 0 0 1 16 0v6"/><rect x="11" y="22" width="26" height="20" rx="3"/><path d="M24 30v5"/>
     </g>
     <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#0b3d24">TLS score</text>
-    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#2f5a43">Protocols, ciphers, certs graded A+ to F.</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#2f5a43">Protocols, ciphers, certs graded A to F.</text>
   </g>
   <g transform="translate(448 272)">
     <rect width="384" height="212" rx="12" fill="#ffffff" stroke="#0f9d58" stroke-opacity=".45"/>

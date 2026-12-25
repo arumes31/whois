@@ -22,7 +22,7 @@
     <circle class="num n1" cx="40" cy="42" r="18" fill="none" stroke="#24e98f" stroke-width="2.5"/>
     <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#24e98f">1</text>
     <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#5cffad">Enter a target</text>
-    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#9acbab">domain · IP · MAC</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#9acbab">domain · URL · IP · CIDR</text>
   </g>
   <path d="M290 130H346" stroke="#24e98f" stroke-opacity=".3" stroke-width="2"/>
   <path class="flow f1" d="M290 130H346" pathLength="100" stroke="#5cffad" stroke-width="3" stroke-linecap="round"/>

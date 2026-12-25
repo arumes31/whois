@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="260" viewBox="0 0 1280 260" role="img" aria-labelledby="t">
 <title id="t">How WHOIS works: enter a target, it is validated and resolved behind an SSRF guard, checks run in parallel, results stream to your browser</title>
 <defs>
-  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#0f9d58" opacity="0.08"/></pattern>
+  <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#0f9d58" opacity="0.06"/></pattern>
   <clipPath id="frame"><rect width="1280" height="260" rx="16"/></clipPath>
   <style>
     .flow { stroke-dasharray: 18 102; animation: flow 4s linear infinite; }
@@ -22,7 +22,7 @@
     <circle class="num n1" cx="40" cy="42" r="18" fill="none" stroke="#0f9d58" stroke-width="2.5"/>
     <text x="40" y="49" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#0f9d58">1</text>
     <text x="22" y="100" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="800" fill="#0b3d24">Enter a target</text>
-    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">domain · IP · MAC</text>
+    <text x="22" y="128" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" fill="#2f5a43">domain · URL · IP · CIDR</text>
   </g>
   <path d="M290 130H346" stroke="#0f9d58" stroke-opacity=".3" stroke-width="2"/>
   <path class="flow f1" d="M290 130H346" pathLength="100" stroke="#0b3d24" stroke-width="3" stroke-linecap="round"/>
