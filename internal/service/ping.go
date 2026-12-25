@@ -16,7 +16,8 @@ var PingCommandRunner = func(ctx context.Context, name string, args ...string) *
 	return exec.CommandContext(ctx, name, args...)
 }
 
-func Ping(ctx context.Context, target string, count int, callback func(string)) error {
+func Ping(ctx context.Context, target string, count int, show func(string)) error {
+	callback := func(line string) { show(utils.HideInternalAddresses(line)) }
 	if err := ctx.Err(); err != nil {
 		return err
 	}

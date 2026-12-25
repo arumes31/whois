@@ -78,3 +78,5 @@ WHOIS_LIVE_DNS_QUERIES=10000 go test -tags=integration -count=1 -timeout=16m -ru
 
 The public test sends A, AAAA, MX, TXT, and IPv4/IPv6 PTR queries through the application's resolver failover to Cloudflare, Google, and Quad9. It is opt-in because results depend on network access and external DNS availability. It reports public-query failures separately from the deterministic stress suite; 10,000 repeated queries are not 10,000 distinct hosts.
 
+</details>
+

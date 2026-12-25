@@ -85,11 +85,11 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DNS_SERVERS` | CSV of DoH resolvers used for multi-vector lookups. Visitors see their answers, so use public resolvers unless every visitor may see internal records | `Cloudflare, Google, Quad9` |
+| `DNS_SERVERS` | CSV of DoH resolvers used for multi-vector lookups. Visitors see their answers, so prefer public resolvers. Private addresses appear as `internal address` when the resolver has an internal IP address, a name without a dot, or an ending such as `.internal`, `.lan` or `.local`; answers of any other resolver, and internal names and texts, are shown in full | `Cloudflare, Google, Quad9` |
 | `BOOTSTRAP_DNS` | DNS used to resolve the hostnames of DoH providers | `1.1.1.1, 9.9.9.9` |
 | `DNS_MAX_ATTEMPTS` | Resolver attempts before returning an error; unhealthy resolvers receive a short cooldown | `3` |
 | `DNS_HISTORY_MAX_TARGETS` | Maximum target histories retained in Redis | `1000` |
-| `DNS_HISTORY_TTL_HOURS` | Retention window for per-target DNS history | `720` |
+| `DNS_HISTORY_TTL_HOURS` | Retention window for per-target DNS history; the history of a monitored target is kept until the target is removed | `720` |
 | `MAX_TARGET_CONCURRENCY` | Maximum target diagnostic chains running at once; one client gets at most half (at least one), so raise it to speed up bulk lookups, and keep `MAX_SERVICE_CONCURRENCY` at least twice as high so that bulk port scans are not refused | `4` |
 | `MAX_SERVICE_CONCURRENCY` | Maximum individual diagnostic services running at once; one client gets at most half (at least one) | `12` |
 | `PORT_SCAN_CONCURRENCY` | TCP scan worker count | `32` |
@@ -101,7 +101,7 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 | `REDIS_PORT` | Port of the Redis server | `6379` |
 | `REDIS_PASSWORD` | Redis AUTH password; Compose also applies it to the bundled Redis with `--requirepass` | Required by Compose |
 | `REDIS_MAXMEMORY` | Redis data-memory ceiling beneath the container limit | `192mb` |
-| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so the monitored-target list and administrator sessions survive (DNS history and login lockouts have a TTL and can still be evicted early) | `volatile-lru` |
+| `REDIS_MAXMEMORY_POLICY` | Eviction policy after the Redis memory ceiling is reached; `volatile-lru` evicts only keys with a TTL, so the monitored-target list with its DNS history, administrator sessions and login lockouts survive; the history of other targets can be evicted early | `volatile-lru` |
 
 
 ## Diagnostic features
@@ -110,7 +110,7 @@ The flow uses PKCE, state and nonce, and checks issuer, audience, tenant, expiry
 |----------|-------------|---------|
 | `ENABLE_GEO` | Enable local GeoIP city/location lookups when a database is installed | `true` |
 | `AUTO_UPDATE_DATABASES` | Download and periodically refresh GeoIP/OUI databases; set to `false` for offline startup | `true` |
-| `ENABLE_DNS` | Enable authoritative DNS record retrieval | `true` |
+| `ENABLE_DNS` | Enable DNS lookups for visitors, including the DNS tool, subdomain discovery and the DNS trace. The nightly check of monitored targets still uses DNS | `true` |
 | `ENABLE_WHOIS` | Enable WHOIS and RDAP data retrieval | `true` |
 | `ENABLE_SSL` | Enable SSL/TLS certificate analysis | `true` |
 | `ENABLE_HTTP` | Enable HTTP security header inspection | `true` |

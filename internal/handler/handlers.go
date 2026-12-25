@@ -87,6 +87,17 @@ func validateSessionToken(token, secretKey string) bool {
 	return subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expectedSignature)) == 1
 }
 
+// sessionKey signs administrator sessions. It covers the credentials, so
+// changing the user name or the password ends every session.
+func (h *Handler) sessionKey() string {
+	if h.AppConfig.SecretKey == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(h.AppConfig.SecretKey))
+	_, _ = fmt.Fprintf(mac, "%q %q", h.AppConfig.ConfigUser, h.AppConfig.ConfigPass)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 type Handler struct {
 	Storage     *storage.Storage
 	DNS         *service.DNSService
@@ -140,6 +151,7 @@ func NewHandler(storage *storage.Storage, cfg *config.Config) *Handler {
 	}
 	dnsService := service.NewDNSService(cfg.DNSServers, cfg.BootstrapDNS)
 	dnsService.SetMaxAttempts(cfg.DNSMaxAttempts)
+	storage.HideInternalAddresses = dnsService.UsesInternalResolver()
 	// HTTP scans get their own, smaller pool (scanSem) so they cannot take
 	// every service slot away from other diagnostics.
 	h := &Handler{
@@ -371,13 +383,14 @@ func (h *Handler) ScanLoginRequired(next echo.HandlerFunc) echo.HandlerFunc {
 // unrevoked administrator session cookie.
 func (h *Handler) configSessionActive(c *echo.Context) (bool, error) {
 	sess, _ := c.Cookie("session_id")
-	if sess == nil || sess.Value == "" || !validateSessionToken(sess.Value, h.AppConfig.SecretKey) {
+	if sess == nil || sess.Value == "" || !validateSessionToken(sess.Value, h.sessionKey()) {
 		return false, nil
 	}
 	return h.Storage.ConfigSessionActive(c.Request().Context(), sess.Value)
 }
 
-func (h *Handler) secureCookie(c *echo.Context) bool {
+// SecureCookie reports whether cookies of this request may be marked Secure.
+func (h *Handler) SecureCookie(c *echo.Context) bool {
 	if h.AppConfig.SessionCookieSecure || c.Request().TLS != nil {
 		return true
 	}
@@ -857,7 +870,7 @@ func (h *Handler) MacLookup(c *echo.Context) error {
 
 // startConfigSession issues a revocable administrator session cookie.
 func (h *Handler) startConfigSession(c *echo.Context) error {
-	token, err := generateSessionToken(h.AppConfig.SecretKey)
+	token, err := generateSessionToken(h.sessionKey())
 	if err != nil {
 		utils.Log.Error("failed to generate config session", utils.Field("error", err.Error()))
 		return echo.NewHTTPError(http.StatusInternalServerError, "Unable to create session")
@@ -866,13 +879,13 @@ func (h *Handler) startConfigSession(c *echo.Context) error {
 		utils.Log.Error("failed to register config session", utils.Field("error", err.Error()))
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Configuration sessions unavailable").Wrap(err)
 	}
-	// #nosec G124 -- secureCookie enforces Secure in production and for HTTPS requests.
+	// #nosec G124 -- SecureCookie enforces Secure in production and for HTTPS requests.
 	c.SetCookie(&http.Cookie{
 		Name:     "session_id",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   h.secureCookie(c),
+		Secure:   h.SecureCookie(c),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionTTL.Seconds()),
 		Expires:  time.Now().Add(sessionTTL),
@@ -998,13 +1011,13 @@ func (h *Handler) Logout(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusServiceUnavailable, "Configuration sessions unavailable").Wrap(err)
 		}
 	}
-	// #nosec G124 -- secureCookie enforces Secure in production and for HTTPS requests.
+	// #nosec G124 -- SecureCookie enforces Secure in production and for HTTPS requests.
 	c.SetCookie(&http.Cookie{
 		Name:     "session_id",
 		MaxAge:   -1,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   h.secureCookie(c),
+		Secure:   h.SecureCookie(c),
 		SameSite: http.SameSiteLaxMode,
 	})
 	return c.Redirect(http.StatusFound, "/")

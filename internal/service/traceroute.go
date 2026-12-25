@@ -25,7 +25,8 @@ func Traceroute(ctx context.Context, target string, callback func(string)) error
 	return tracerouteWithTimeout(ctx, target, tracerouteTimeout, callback)
 }
 
-func tracerouteWithTimeout(ctx context.Context, target string, timeout time.Duration, callback func(string)) error {
+func tracerouteWithTimeout(ctx context.Context, target string, timeout time.Duration, show func(string)) error {
+	callback := func(line string) { show(utils.HideInternalAddresses(line)) }
 	traceCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := traceCtx.Err(); err != nil {

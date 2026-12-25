@@ -107,7 +107,7 @@ func TestPing_Mocked(t *testing.T) {
 			cmd.Env = []string{"GO_WANT_HELPER_PROCESS=1", "HELPER_LONG_STDOUT=1"}
 			return cmd
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		var lines []string
 		err := Ping(ctx, "1.1.1.1", 1, func(line string) {

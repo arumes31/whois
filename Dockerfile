@@ -5,7 +5,9 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY scripts ./scripts
 COPY static ./static
 COPY templates ./templates
-RUN npm run build:assets && npm run assets:check
+# The runtime user does not own these files, so a strict umask on the build host
+# must not make them unreadable.
+RUN npm run build:assets && npm run assets:check && chmod -R a+rX static templates assets.sha256
 
 FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 WORKDIR /src
@@ -30,12 +32,13 @@ RUN addgroup -S -g 101 whoisgroup \
     && apk add --no-cache --upgrade 'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' \
     && apk add --no-cache tzdata ca-certificates traceroute iputils
 
-COPY --from=builder --chown=100:101 /out/whois-app ./whois-app
-COPY --from=assets --chown=100:101 /assets/templates ./templates
-COPY --from=assets --chown=100:101 /assets/static ./static
-COPY --from=assets --chown=100:101 /assets/assets.sha256 ./assets.sha256
+# Only data/ belongs to the runtime user, so the app cannot change its own files.
+COPY --from=builder /out/whois-app ./whois-app
+COPY --from=assets /assets/templates ./templates
+COPY --from=assets /assets/static ./static
+COPY --from=assets /assets/assets.sha256 ./assets.sha256
 COPY --chown=100:101 data ./data
-COPY --chown=100:101 --chmod=0555 entrypoint.sh ./entrypoint.sh
+COPY --chmod=0555 entrypoint.sh ./entrypoint.sh
 
 # Fail the build if the final runtime copy differs from the deterministic asset stage.
 RUN sha256sum -c ./assets.sha256

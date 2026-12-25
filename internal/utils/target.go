@@ -188,6 +188,29 @@ func NormalizeTarget(input string) model.TargetInfo {
 	return info
 }
 
+// serviceNamePattern splits a DNS name after its last label that starts with an
+// underscore, such as _dmarc, _sip._tcp or selector1._domainkey.
+var serviceNamePattern = regexp.MustCompile(`^((?:_?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*_[A-Za-z0-9](?:[A-Za-z0-9-]{0,60}[A-Za-z0-9])?\.)(.+)$`)
+
+// NormalizeDNSName is NormalizeTarget for DNS record queries, which also accept
+// service names. Hosts to connect to cannot contain an underscore.
+func NormalizeDNSName(input string) model.TargetInfo {
+	if len(input) > MaxTargetLength {
+		return NormalizeTarget(input) // refuses it before any pattern runs
+	}
+	parts := serviceNamePattern.FindStringSubmatch(strings.TrimSpace(input))
+	if parts == nil {
+		return NormalizeTarget(input)
+	}
+	info := NormalizeTarget(parts[2])
+	host := strings.ToLower(parts[1]) + info.Host
+	if info.Kind != model.TargetKindDomain || len(host) > 253 {
+		return NormalizeTarget(input)
+	}
+	info.Input, info.Host, info.Normalized = input, host, host
+	return info
+}
+
 func splitTarget(raw string) (host, port, scheme string, err error) {
 	candidate := raw
 	if strings.HasPrefix(candidate, "//") {

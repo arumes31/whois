@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"whois/internal/config"
 	"whois/internal/model"
@@ -57,7 +58,7 @@ func TestDNSLookupShowsQueryEvidence(t *testing.T) {
 		}
 		_ = w.WriteMsg(reply)
 	}))
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{EnableDNS: true})
 	h.DNS = service.NewDNSService(resolver, "")
 	for _, tc := range []struct {
 		name, target, recordType string
@@ -103,7 +104,7 @@ func TestDNSLookupRejectsInvalidTargetsAndTypeCombinations(t *testing.T) {
 		reply.SetReply(request)
 		_ = w.WriteMsg(reply)
 	}))
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{EnableDNS: true})
 	h.DNS = service.NewDNSService(resolver, "")
 	for _, tc := range []struct{ name, target, recordType, want string }{
 		{"invalid name", "<script>.example", "A", "invalid DNS target"},
@@ -127,7 +128,7 @@ func TestDNSLookupRejectsInvalidTargetsAndTypeCombinations(t *testing.T) {
 }
 
 func TestDNSLookupCanceledRequestExplainsFailure(t *testing.T) {
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{EnableDNS: true})
 	h.DNS = service.NewDNSService("127.0.0.1:1", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -163,5 +164,46 @@ func TestDNSLookupRenderEscapesEvidenceAndLabelsDNSSEC(t *testing.T) {
 		if !strings.Contains(markup, want) {
 			t.Errorf("missing %q in %s", want, markup)
 		}
+	}
+}
+
+func TestDisabledDNSSendsNoQueries(t *testing.T) {
+	var queries atomic.Int64
+	resolver := startDNSDetailsFixture(t, dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
+		queries.Add(1)
+		reply := new(dns.Msg)
+		reply.SetReply(request)
+		_ = w.WriteMsg(reply)
+	}))
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h.DNS = service.NewDNSService(resolver, "")
+	if response := focusedDNSRequest(t, h, "example.test", "A"); response.Code != http.StatusNotFound {
+		t.Errorf("DNS tool returned %d, want 404", response.Code)
+	}
+
+	ws := dialHandlerWebSocket(t, h)
+	if err := ws.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.WriteJSON(map[string]interface{}{
+		"request_id": "no-dns", "targets": []string{"example.test"},
+		"config": map[string]bool{"dns": true, "trace": true, "subdomains": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		var msg WSMessage
+		if err := ws.ReadJSON(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Service == "trace" || msg.Service == "subdomains" || msg.Service == "dns" {
+			t.Errorf("module %q ran although DNS is disabled", msg.Service)
+		}
+		if msg.Type == "all_done" {
+			break
+		}
+	}
+	if n := queries.Load(); n != 0 {
+		t.Errorf("%d DNS queries were sent although DNS is disabled", n)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whois/internal/utils"
 )
 
 func TestTraceroute_Cancel(t *testing.T) {
@@ -153,6 +155,33 @@ func TestTracerouteAppliesOperationTimeout(t *testing.T) {
 	}
 	if !timedOut {
 		t.Fatal("bounded traceroute did not report its timeout")
+	}
+}
+
+func TestToolOutputHidesInternalHops(t *testing.T) {
+	allowPrivate := utils.GetAllowPrivateIPs()
+	utils.SetAllowPrivateIPs(false)
+	t.Cleanup(func() { utils.SetAllowPrivateIPs(allowPrivate) })
+	oldPing, oldTrace := PingCommandRunner, CommandRunner
+	defer func() { PingCommandRunner, CommandRunner = oldPing, oldTrace }()
+	run := func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=TestHelperProcess", "--", name)
+		cmd.Env = []string{"GO_WANT_HELPER_PROCESS=1", "HELPER_STDOUT= 1  192.168.1.1  1 ms", "HELPER_STDERR=From 10.0.0.1 icmp_seq=1 unreachable"}
+		return cmd
+	}
+	PingCommandRunner, CommandRunner = run, run
+	for name, tool := range map[string]func(func(string)) error{
+		"ping":       func(show func(string)) error { return Ping(context.Background(), "1.1.1.1", 1, show) },
+		"traceroute": func(show func(string)) error { return Traceroute(context.Background(), "1.1.1.1", show) },
+	} {
+		var lines []string
+		if err := tool(func(line string) { lines = append(lines, line) }); err != nil {
+			t.Fatal(err)
+		}
+		output := strings.Join(lines, "\n")
+		if strings.Contains(output, "192.168.1.1") || strings.Contains(output, "10.0.0.1") || strings.Count(output, "internal address") != 2 {
+			t.Errorf("%s output = %q, want both internal addresses hidden", name, output)
+		}
 	}
 }
 
