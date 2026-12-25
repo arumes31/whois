@@ -17,6 +17,9 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestNewServer(t *testing.T) {
@@ -27,7 +30,8 @@ func TestNewServer(t *testing.T) {
 	// Change to project root so templates can be found
 	t.Chdir("../..")
 
-	utils.InitLogger()
+	core, requestLogs := observer.New(zapcore.InfoLevel)
+	utils.Log = zap.New(core)
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		t.Fatalf("load config: %v", err)
@@ -75,6 +79,19 @@ func TestNewServer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", rec.Code)
 	}
+
+	t.Run("RequestLogOmitsQuery", func(t *testing.T) {
+		requestLogs.TakeAll() // the request above logged the same path
+		req := httptest.NewRequest(http.MethodGet, "/livez?code=authorization-code&state=flow-state", nil)
+		e.ServeHTTP(httptest.NewRecorder(), req)
+		entries := requestLogs.FilterMessage("request").All()
+		if len(entries) == 0 {
+			t.Fatal("request was not logged")
+		}
+		if got := entries[len(entries)-1].ContextMap()["uri"]; got != "/livez" {
+			t.Fatalf("logged uri = %v, want the path without its query", got)
+		}
+	})
 
 	t.Run("MetricsRejectsSpoofedForwardedIP", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -296,6 +313,27 @@ func TestNewServer(t *testing.T) {
 		e.ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("POST /logout without CSRF = %d, want 400", rec.Code)
+		}
+	})
+
+	t.Run("RateLimitsShareOneIPv6Network", func(t *testing.T) {
+		// The route limits stay at 20 requests or fewer, so the global limit
+		// (burst 20) cannot be what refuses them.
+		for i, tt := range []struct {
+			path     string
+			requests int
+		}{{"/livez", 200}, {"/auth/entra/login", 10}, {"/history", 20}} {
+			limited := false
+			for host := 1; host <= tt.requests && !limited; host++ {
+				req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+				req.RemoteAddr = fmt.Sprintf("[2001:db8:0:%x::%x]:43210", i+1, host)
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				limited = rec.Code == http.StatusTooManyRequests
+			}
+			if !limited {
+				t.Errorf("%s accepted %d requests from one /64", tt.path, tt.requests)
+			}
 		}
 	})
 

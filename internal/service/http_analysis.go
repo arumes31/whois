@@ -24,6 +24,8 @@ const (
 	httpTimeout  = 8 * time.Second
 	maxHTTPBody  = 1024 * 1024
 	maxRedirects = 10
+	// maxResponseHeaderBytes replaces Go's 10 MiB default for remote servers.
+	maxResponseHeaderBytes = 256 << 10
 )
 
 type httpProbe struct {
@@ -242,9 +244,10 @@ func doHTTPProbe(ctx context.Context, targetURL string, insecure bool) (*httpPro
 
 func safeHTTPTransport(insecure bool) *http.Transport {
 	return &http.Transport{
-		Proxy:             nil,
-		ForceAttemptHTTP2: true,
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: insecure, MinVersion: tls.VersionTLS12}, // #nosec G402 -- diagnostic fallback, surfaced as unverified
+		Proxy:                  nil,
+		ForceAttemptHTTP2:      true,
+		MaxResponseHeaderBytes: maxResponseHeaderBytes,
+		TLSClientConfig:        &tls.Config{InsecureSkipVerify: insecure, MinVersion: tls.VersionTLS12}, // #nosec G402 -- diagnostic fallback, surfaced as unverified
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {

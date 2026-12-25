@@ -25,7 +25,7 @@ scripts/            asset build, asset contract checks and frontend tests
 
 ```bash
 go test -race -count=1 ./...
-go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 govulncheck ./...
 npm ci --ignore-scripts && npm test
 

@@ -13,7 +13,7 @@ import (
 
 func TestMCPTokensAndTools(t *testing.T) {
 	read, write := strings.Repeat("r", 32), strings.Repeat("w", 32)
-	h := NewHandler(setupMiniredisStorage(t), &config.Config{})
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{EnableDNS: true})
 	if h.MCPHandler("", "") != nil {
 		t.Fatal("MCP must be disabled without tokens")
 	}
@@ -69,6 +69,10 @@ func TestMCPTokensAndTools(t *testing.T) {
 	items, _ := h.Storage.GetMonitoredItems(context.Background())
 	if len(items) != 1 {
 		t.Fatalf("URL removal must match the stored host; items = %v", items)
+	}
+	_, private := call(read, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dns_lookup","arguments":{"target":"10.0.0.1","type":"PTR"}}}`)
+	if !strings.Contains(private, "disabled by server policy") {
+		t.Fatalf("dns_lookup accepted a private address: %s", private)
 	}
 	// A loopback proxy forwards the public Host header; that must still work.
 	req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(list))

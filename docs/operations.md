@@ -7,7 +7,7 @@ Compose binds port 14400 to `127.0.0.1` by default and runs both services with r
 > [!IMPORTANT]
 > Local Compose uses plain HTTP, so `.env.example` sets `SESSION_COOKIE_SECURE=false`. When the browser reaches the application through an HTTPS reverse proxy, set `SESSION_COOKIE_SECURE=true` so the browser never sends the administrator session cookie over plain HTTP. Plain HTTP administration should remain limited to a trusted loopback workstation.
 
-Configuration login attempts are limited to a burst of 5 per client IP (refilling at 5 per minute), and a client is refused for 15 minutes after 10 failed logins. Failed attempts are logged with the client IP. Administrator sessions use signed cookies plus expiring Redis allowlist records. Logout deletes the server-side record, so a copied cookie cannot be replayed afterward. Configuration login and protected configuration routes fail closed with HTTP 503 when Redis is unavailable. Upgrading from a version with stateless sessions requires administrators to sign in again.
+Configuration login attempts are limited to a burst of 5 per client IP, or per /64 network for IPv6 (refilling at 5 per minute), and a client is refused for 15 minutes after 10 failed logins. Failed attempts are logged with the client IP. Administrator sessions use signed cookies plus expiring Redis allowlist records. Logout deletes the server-side record, so a copied cookie cannot be replayed afterward. Configuration login and protected configuration routes fail closed with HTTP 503 when Redis is unavailable. Upgrading from a version with stateless sessions requires administrators to sign in again.
 
 ## Run the published GHCR image
 
@@ -15,13 +15,13 @@ The local and GHCR definitions both inherit their hardened runtime contract from
 
 ```bash
 cp .env.example .env
-# Set CONFIG_USER, CONFIG_PASS, and SECRET_KEY in .env as shown above.
+# Set CONFIG_USER, CONFIG_PASS, SECRET_KEY and REDIS_PASSWORD in .env.
 docker compose -f docker-compose.ghcr.yml config
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d --no-build
 ```
 
-Published `latest`, release, and commit-SHA tags are assembled only after the full reusable Go CI gate and both architecture builds pass. Each architecture is pushed without a staging tag, verified and scanned by immutable digest, then the final manifest is checked for the exact `linux/amd64` and `linux/arm64` digests. The verifier also requires an SPDX SBOM and SLSA provenance attestation that explicitly references each platform digest.
+Published `latest`, `edge`, release, and commit-SHA tags are assembled only after the full reusable Go CI gate and both architecture builds pass. Each architecture is pushed without a staging tag, verified and scanned by immutable digest, then the final manifest is checked for the exact `linux/amd64` and `linux/arm64` digests. The verifier also requires an SPDX SBOM and SLSA provenance attestation that explicitly references each platform digest. The final manifest also carries a signed GitHub provenance attestation: `gh attestation verify oci://ghcr.io/arumes31/whois:latest --repo arumes31/whois`.
 
 ## Health checks, logs and data
 

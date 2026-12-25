@@ -69,8 +69,8 @@ func TestDNSLookupShowsQueryEvidence(t *testing.T) {
 		{"no data", "nodata.example.test", "AAAA", []string{"NODATA", "No AAAA records found", "Negative-cache TTL", "0 s"}},
 		{"failure", "failed.example.test", "A", []string{"LOOKUP FAILED", "SERVFAIL", "all resolvers failed"}},
 		{"TXT escaping", "answer.example.test", "TXT", []string{"&lt;script&gt;", "&lt;/script&gt;", "TTL 0 s"}},
-		{"IPv4 reverse", "192.0.2.1", "PTR", []string{"1.2.0.192.in-addr.arpa.", "PTR", "host.example.test"}},
-		{"IPv6 reverse", "2001:db8::1", "PTR", []string{"ip6.arpa.", "PTR", "host.example.test"}},
+		{"IPv4 reverse", "8.8.8.8", "PTR", []string{"8.8.8.8.in-addr.arpa.", "PTR", "host.example.test"}},
+		{"IPv6 reverse", "2001:4860:4860::8888", "PTR", []string{"ip6.arpa.", "PTR", "host.example.test"}},
 		{"IDN actual query", "bücher.de", "A", []string{"xn--bcher-kva.de.", "ANSWER"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,9 +108,11 @@ func TestDNSLookupRejectsInvalidTargetsAndTypeCombinations(t *testing.T) {
 	for _, tc := range []struct{ name, target, recordType, want string }{
 		{"invalid name", "<script>.example", "A", "invalid DNS target"},
 		{"unsupported type", "example.test", "<script>", "unsupported DNS record type"},
-		{"IP with A", "192.0.2.1", "A", "only PTR lookups apply"},
+		{"IP with A", "8.8.8.8", "A", "only PTR lookups apply"},
 		{"domain with PTR", "example.test", "PTR", "PTR lookups require an IP"},
 		{"profile target", "AS13335", "A", "invalid DNS target"},
+		{"private reverse", "10.0.0.1", "PTR", "disabled by server policy"},
+		{"loopback reverse", "::1", "PTR", "disabled by server policy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := focusedDNSRequest(t, h, tc.target, tc.recordType)

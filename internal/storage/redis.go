@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -56,6 +57,10 @@ type Storage struct {
 	historyMigrationDone    bool
 	historyCleanupCursor    uint64
 }
+
+// maxHistoryDiffLines caps both sides of one history diff together, because the
+// diff library needs memory quadratic in the number of changed lines.
+const maxHistoryDiffLines = 1000
 
 const (
 	dnsHistoryTargetsKey        = "dns_history_targets"
@@ -316,6 +321,9 @@ func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model
 	}
 
 	for i := 0; i < len(entries)-1; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		currentRaw := entries[i].Result
 		previousRaw := entries[i+1].Result
 
@@ -341,22 +349,19 @@ func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model
 			return nil, nil, fmt.Errorf("encode previous DNS history result: %w", err)
 		}
 
-		edits := myers.ComputeEdits(span.URIFromPath("previous"), string(previousPretty), string(currentPretty))
-		diff := fmt.Sprint(gotextdiff.ToUnified("previous", "current", string(previousPretty), edits))
-
-		if diff == "" {
+		newline := []byte("\n")
+		switch {
+		case bytes.Equal(previousPretty, currentPretty):
 			diffs = append(diffs, "No changes")
-		} else {
-			diffs = append(diffs, diff)
+		case bytes.Count(previousPretty, newline)+bytes.Count(currentPretty, newline)+2 > maxHistoryDiffLines: // neither side ends in a newline
+			diffs = append(diffs, "Diff too large to display")
+		default:
+			edits := myers.ComputeEdits(span.URIFromPath("previous"), string(previousPretty), string(currentPretty))
+			diffs = append(diffs, fmt.Sprint(gotextdiff.ToUnified("previous", "current", string(previousPretty), edits)))
 		}
 	}
 
 	return entries, diffs, nil
-}
-
-type HistoryMetadata struct {
-	RecordCount int `json:"record_count"`
-	Version     int `json:"version"`
 }
 
 func (s *Storage) AddDNSHistory(ctx context.Context, item string, result interface{}) error {

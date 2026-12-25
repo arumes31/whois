@@ -65,6 +65,7 @@ func NewDNSService(resolvers string, bootstrap string) *DNSService {
 
 	// HTTP client used for DoH uses bootstrap servers to resolve hostnames
 	transport := &http.Transport{
+		MaxResponseHeaderBytes: maxResponseHeaderBytes,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, _ := net.SplitHostPort(addr)
 			if net.ParseIP(host) == nil && len(bootList) > 0 {

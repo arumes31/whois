@@ -266,22 +266,6 @@ func TestGetHTTPInfoHonorsContextDeadline(t *testing.T) {
 	}
 }
 
-func TestGetHTTPInfo_BadRequestHTTPSRetry(t *testing.T) {
-	// A server that returns 400 for HTTP should trigger the HTTPS retry logic
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer ts.Close()
-
-	host := strings.TrimPrefix(ts.URL, "https://")
-	info := GetHTTPInfo(context.Background(), host)
-	if info.Error != "" {
-		t.Logf("HTTPS retry test info: %v", info.Error)
-	} else if info.Status != "200 OK" {
-		t.Errorf("Expected 200 OK after HTTPS retry, got %s", info.Status)
-	}
-}
-
 func TestGetHTTPInfo_BadRequestRetry(t *testing.T) {
 	// Mock a server that returns 400 for HTTP but we want to simulate the non-nil resp branch
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

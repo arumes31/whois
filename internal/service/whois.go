@@ -67,7 +67,11 @@ type RegistrationContact struct {
 	Phone string `json:"phone,omitempty"`
 }
 
-var errRegistrationNotFound = errors.New("registration record not found")
+var (
+	errRegistrationNotFound = errors.New("registration record not found")
+	errWhoisReplyMalformed  = errors.New("the WHOIS server sent a malformed reply")
+	errWhoisReplyTooLarge   = errors.New("the WHOIS reply is too large")
+)
 
 // WhoisFunc performs WHOIS lookups. The context-aware signature ensures that
 // connection setup uses the same caller cancellation and address policy as the
@@ -87,8 +91,9 @@ var WhoisServerValidator = validateWhoisServer
 var RdapLookupFunc = rdapLookup
 
 const (
-	rdapTimeout          = 15 * time.Second
-	maxRDAPResponseBytes = 4 * 1024 * 1024
+	rdapTimeout           = 15 * time.Second
+	maxRDAPResponseBytes  = 4 * 1024 * 1024
+	maxWhoisResponseBytes = 1024 * 1024
 )
 
 type whoisResult struct {
@@ -99,6 +104,14 @@ type whoisResult struct {
 func callWithContext(ctx context.Context, lookup func() (string, error)) (string, error) {
 	result := make(chan whoisResult, 1)
 	go func() {
+		// The WHOIS library panics on a reply that ends inside a referral line,
+		// and an unrecovered panic in this goroutine would stop the server.
+		defer func() {
+			if cause := recover(); cause != nil {
+				utils.Log.Error("WHOIS lookup panicked", utils.Field("panic", cause))
+				result <- whoisResult{err: errWhoisReplyMalformed}
+			}
+		}()
 		raw, err := lookup()
 		result <- whoisResult{raw: raw, err: err}
 	}()
@@ -197,7 +210,26 @@ func (d *whoisPinnedDialer) Dial(network, address string) (net.Conn, error) {
 		return nil, err
 	}
 	conn, _, err := d.dial(d.ctx, network, addresses, port, d.timeout)
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	return &whoisLimitedConn{Conn: conn, remaining: maxWhoisResponseBytes}, nil
+}
+
+// whoisLimitedConn fails after a fixed size, because the WHOIS library reads
+// every response until EOF. An error keeps a cut reply from passing as complete.
+type whoisLimitedConn struct {
+	net.Conn
+	remaining int
+}
+
+func (c *whoisLimitedConn) Read(p []byte) (int, error) {
+	if c.remaining == 0 {
+		return 0, errWhoisReplyTooLarge
+	}
+	n, err := c.Conn.Read(p[:min(len(p), c.remaining)])
+	c.remaining -= n
+	return n, err
 }
 
 func Whois(ctx context.Context, target string) interface{} {
@@ -586,9 +618,10 @@ func rdapRequestForTarget(ctx context.Context, target string) (*rdap.Request, er
 
 func safeRDAPHTTPClient() *http.Client {
 	transport := &http.Transport{
-		Proxy:             nil,
-		ForceAttemptHTTP2: true,
-		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		Proxy:                  nil,
+		ForceAttemptHTTP2:      true,
+		MaxResponseHeaderBytes: maxResponseHeaderBytes,
+		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {

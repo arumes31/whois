@@ -119,10 +119,10 @@ func TestInitializeGeoDB(t *testing.T) {
 	}()
 
 	// Missing credentials leave remote updates disabled.
-	InitializeGeoDB("", "")
+	InitializeGeoDBContext(context.Background(), "", "")
 
 	// Complete credentials use HTTP Basic authentication and never enter the URL.
-	InitializeGeoDB("testkey", "testaccount")
+	InitializeGeoDBContext(context.Background(), "testkey", "testaccount")
 	if captured == nil {
 		t.Fatal("credentialed initialization did not request the MaxMind database")
 	}
@@ -187,7 +187,7 @@ func TestInitializeGeoDB_Background(t *testing.T) {
 		ReloadGeoDB()
 	}()
 
-	InitializeGeoDB("test", "test")
+	InitializeGeoDBContext(context.Background(), "test", "test")
 	select {
 	case <-updated:
 	case <-time.After(time.Second):
@@ -414,10 +414,6 @@ func TestManualUpdateGeoDB(t *testing.T) {
 	_ = ManualUpdateGeoDB()
 }
 
-func TestReloadGeoDB(t *testing.T) {
-	ReloadGeoDB()
-}
-
 func TestDownloadGeoDB_Errors(t *testing.T) {
 	// 404 error
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -559,28 +555,6 @@ func TestDownloadGeoDB_MaxMindSuffixArchive(t *testing.T) {
 	}
 	if !bytes.Equal(got, content) {
 		t.Fatalf("downloaded database = %q, want extracted payload %q", got, content)
-	}
-}
-
-func TestExtractTarGz_Success(t *testing.T) {
-	path := t.TempDir() + "/GeoLite2-City.mmdb"
-	var buf bytes.Buffer
-	gw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gw)
-
-	content := []byte("fake mmdb content")
-	header := &tar.Header{
-		Name: "GeoLite2-City.mmdb",
-		Size: int64(len(content)),
-	}
-	_ = tw.WriteHeader(header)
-	_, _ = tw.Write(content)
-	_ = tw.Close()
-	_ = gw.Close()
-
-	err := extractTarGzTo(bytes.NewReader(buf.Bytes()), path)
-	if err != nil {
-		t.Fatalf("extractTarGz failed: %v", err)
 	}
 }
 

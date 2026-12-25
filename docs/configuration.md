@@ -1,6 +1,6 @@
 # Configuration
 
-All settings are environment variables, set in `.env` for Compose. Only `SECRET_KEY`, `CONFIG_USER` and `CONFIG_PASS` are required.
+All settings are environment variables, set in `.env` for Compose. `SECRET_KEY`, `CONFIG_USER` and `CONFIG_PASS` are required; Compose also requires `REDIS_PASSWORD`.
 
 ## Core & security
 
@@ -55,10 +55,11 @@ Optional single sign-on for the administrator area, next to the password login. 
 |----------|-------------|---------|
 | `ENTRA_ENABLED` | Show **Sign in with Microsoft** and enable `/auth/entra/*` | `false` |
 | `ENTRA_TENANT_ID` / `ENTRA_CLIENT_ID` | App registration; the tenant is checked on every login | - |
-| `ENTRA_CLIENT_SECRET_FILE` | Path to a mounted file holding the client secret (never in env) | - |
+| `ENTRA_CLIENT_SECRET_FILE` | Path to a mounted file holding the client secret (never in env) | `/run/secrets/entra_client_secret` in Compose |
 | `ENTRA_REDIRECT_URL` | Must match the registration, e.g. `https://host/auth/entra/callback`; HTTPS in production | - |
 | `ENTRA_ADMIN_APP_ROLE` | App Role value required to sign in | `Whois.Admin` |
 | `ENTRA_SCOPES` | Requested scopes | `openid profile email` |
+| `ENTRA_AUTHORITY` | Sign-in endpoint, HTTPS only; change it only for a national cloud, e.g. `https://login.microsoftonline.us` | `https://login.microsoftonline.com` |
 
 With Compose, set the `ENTRA_*` values in `.env` and mount the secret through a `docker-compose.override.yml` (picked up automatically by `docker compose up`; add `-f` for the GHCR file):
 

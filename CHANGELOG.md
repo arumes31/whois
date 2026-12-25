@@ -1,0 +1,54 @@
+# Changelog
+
+Notable changes to whois. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+No version has been released yet: `latest` follows `main`, and `sha-<commit>` image tags identify exact builds. The entries below start in August 2026; older history is in the [commit log](https://github.com/arumes31/whois/commits/main).
+
+## [Unreleased]
+
+### Added
+
+- `edge` image tag and a signed provenance attestation for published images (2026-12-25).
+- Compose passes `ENTRA_AUTHORITY` to the app for national clouds (2026-12-25).
+- MCP server at `/mcp` with separate read and write bearer tokens (2026-12-14).
+- Microsoft Entra ID sign-in for the administrator area, limited to one App Role (2026-12-14).
+- Firewall/CDN and tech-stack detection, social tags, link counts, sitemap, DNSSEC chain check and block-list status (2026-12-14).
+- `SCANS_REQUIRE_LOGIN` restricts port scans, ping and traceroute to the administrator (2026-10-22).
+- IPv4/IPv6 subnet calculator (2026-10-09).
+- DNS results carry status, resolver, record owners and TTLs for every requested type (2026-10-09).
+
+### Changed
+
+- Rate limits, the login lockout and the WebSocket limit count an IPv6 /64 network as one client (2026-12-25).
+- The request log records paths without query strings (2026-12-25).
+- **Breaking:** Compose refuses to start without `REDIS_PASSWORD` (2026-12-15).
+- Redis evicts only keys with a TTL (`volatile-lru`), so the monitored-target list is never evicted (2026-12-15).
+- The container image defaults to `ENVIRONMENT=production` and rejects default credentials outside Compose too (2026-12-11).
+- `/metrics` answers only loopback clients unless `TRUSTED_IPS` is widened (2026-10-22).
+- New terminal-style interface without Bootstrap, HTMX or other third-party UI libraries (2026-08-06).
+
+### Removed
+
+- BGP and ASN lookup (2026-10-10).
+
+### Fixed
+
+- Startup panic in production when `CORS_ORIGINS` is empty (2026-12-11).
+- Only one replica runs the DNS monitor at a time, and it honours `DNS_MAX_ATTEMPTS` (2026-12-15).
+- DNS failures under heavy lookup load (2026-10-09).
+
+### Security
+
+- A malformed WHOIS reply can no longer stop the server (2026-12-25).
+- A history diff is no longer computed when its two snapshots together exceed 1000 lines, which limits the line-dependent memory cost of each diff (2026-12-25).
+- Response headers from remote servers are read up to a fixed size, and WHOIS replies of 1 MiB or more are refused (2026-12-25).
+- Refused addresses get no reverse DNS lookup, and single-record DNS lookups follow the same address policy as every other check (2026-12-25).
+- 6to4 addresses are checked by their embedded IPv4 address; the Azure platform endpoint and IPv6 site-local addresses are refused (2026-12-25).
+- Go 1.27.5 and `golang.org/x/net` 0.64.0 fix reachable `govulncheck` findings (2026-12-11).
+- Targets are capped at 2048 bytes and MAC addresses are parsed before any Redis access (2026-12-11).
+- The amount of work one HTTP port scan can trigger is bounded (2026-11-11).
+- Login attempts are throttled per IP, with a 15-minute refusal after 10 failures (2026-10-22).
+- NAT64 addresses are checked by their embedded IPv4 address, so they cannot reach private targets (2026-10-22).
+- Logout revokes administrator sessions on the server through a Redis allowlist (2026-09-05).
+
+[Unreleased]: https://github.com/arumes31/whois/commits/main

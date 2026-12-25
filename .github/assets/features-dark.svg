@@ -51,7 +51,7 @@
       <path class="a lift" d="M16 22v-6a8 8 0 0 1 16 0v6"/><rect x="11" y="22" width="26" height="20" rx="3"/><path d="M24 30v5"/>
     </g>
     <text x="32" y="130" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="26" font-weight="800" fill="#5cffad">TLS score</text>
-    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Protocols, ciphers, certs graded A+ to F.</text>
+    <text x="32" y="166" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="17" fill="#9acbab">Protocols, ciphers, certs graded A to F.</text>
   </g>
   <g transform="translate(448 272)">
     <rect width="384" height="212" rx="12" fill="#07110b" stroke="#24e98f" stroke-opacity=".45"/>

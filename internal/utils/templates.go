@@ -132,6 +132,16 @@ func IsTrustedIP(remoteAddr string, trustedList string) bool {
 	return false
 }
 
+// ClientKey returns the key for per-client limits. IPv6 clients usually hold a
+// whole /64, so every address of one /64 shares a key.
+func ClientKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Unmap().Is4() {
+		return ip
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
 type ProxyConfig struct {
 	TrustProxy    bool
 	UseCloudflare bool

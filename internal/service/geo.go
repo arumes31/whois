@@ -73,10 +73,6 @@ func getFlagEmoji(countryCode string) string {
 	return string(rune(countryCode[0])+offset) + string(rune(countryCode[1])+offset)
 }
 
-func InitializeGeoDB(licenseKey, accountID string) {
-	InitializeGeoDBContext(context.Background(), licenseKey, accountID)
-}
-
 // InitializeGeoDBContext loads the local database, optionally downloads a
 // missing copy, and starts periodic updates unless the lifecycle is canceled.
 func InitializeGeoDBContext(ctx context.Context, licenseKey, accountID string) {

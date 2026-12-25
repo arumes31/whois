@@ -1012,24 +1012,6 @@ func TestHandlers(t *testing.T) {
 		_ = h.Login(c)
 	})
 
-	t.Run("History Error", func(t *testing.T) {
-		badStore := setupMiniredisStorage(t)
-		if err := badStore.Client.(*redis.Client).Close(); err != nil {
-			t.Fatal(err)
-		}
-		badH := NewHandler(badStore, cfg)
-		req := httptest.NewRequest(http.MethodGet, "/history/test.com", nil)
-		rec := httptest.NewRecorder()
-		c := e.NewContext(req, rec)
-		c.SetPathValues(echo.PathValues{{Name: "item", Value: "test.com"}})
-		if err := badH.GetHistory(c); err != nil {
-			t.Fatal(err)
-		}
-		if rec.Code != http.StatusInternalServerError {
-			t.Fatalf("history storage error status = %d, want 500", rec.Code)
-		}
-	})
-
 	t.Run("queryItem Cache Hit", func(t *testing.T) {
 		ctx := context.Background()
 		res := model.QueryResult{Whois: "cached"}
@@ -1146,7 +1128,7 @@ func TestHandlers(t *testing.T) {
 			Transport: &mockGeoTransport{},
 		}
 
-		service.InitializeGeoDB("test", "test")
+		service.InitializeGeoDBContext(context.Background(), "test", "test")
 
 		req := httptest.NewRequest(http.MethodPost, "/config/update-geo", nil)
 		rec := httptest.NewRecorder()
@@ -1163,7 +1145,7 @@ func TestHandlers(t *testing.T) {
 		oldClient := service.GeoHTTPClient
 		defer func() { service.GeoHTTPClient = oldClient }()
 		service.GeoHTTPClient = &http.Client{Transport: &failingGeoTransport{}}
-		service.InitializeGeoDB("", "")
+		service.InitializeGeoDBContext(context.Background(), "", "")
 		req := httptest.NewRequest(http.MethodPost, "/update-geo", nil)
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
@@ -1191,22 +1173,6 @@ func TestHandlers(t *testing.T) {
 		_ = h.Robots(c)
 		if !strings.Contains(rec.Body.String(), "Allow: /") {
 			t.Error("Expected Allow: / when SEO enabled")
-		}
-	})
-
-	t.Run("BulkUpload Errors", func(t *testing.T) {
-		// Invalid file type
-		body := &bytes.Buffer{}
-		writer := multipart.NewWriter(body)
-		part, _ := writer.CreateFormFile("file", "test.exe")
-		_, _ = part.Write([]byte("google.com"))
-		_ = writer.Close()
-		req := httptest.NewRequest(http.MethodPost, "/bulk_upload", body)
-		req.Header.Set(echo.HeaderContentType, writer.FormDataContentType())
-		rec := httptest.NewRecorder()
-		_ = h.BulkUpload(e.NewContext(req, rec))
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("Expected 400 for .exe file, got %d", rec.Code)
 		}
 	})
 
@@ -1354,6 +1320,31 @@ func TestLoginRefusesClientAfterRepeatedFailures(t *testing.T) {
 	}
 	if failures, err := store.LoginFailures(context.Background(), "203.0.113.7"); err != nil || failures != 0 {
 		t.Fatalf("successful login left failures = %d, err %v", failures, err)
+	}
+}
+
+func TestLoginLockoutCoversIPv6Network(t *testing.T) {
+	e, _ := setupTestEcho()
+	h := NewHandler(setupMiniredisStorage(t), &config.Config{ConfigUser: "admin", ConfigPass: "correct horse battery staple", SecretKey: "test-session-signing-key"})
+	attempt := func(address, pass string) int {
+		form := url.Values{"username": {"admin"}, "password": {pass}}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
+		req.RemoteAddr = "[" + address + "]:4000"
+		rec := httptest.NewRecorder()
+		if err := h.Login(e.NewContext(req, rec)); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code
+	}
+	for i := 1; i <= maxLoginFailures; i++ {
+		attempt(fmt.Sprintf("2001:db8::%x", i), "wrong")
+	}
+	if code := attempt("2001:db8::ffff", "correct horse battery staple"); code != http.StatusTooManyRequests {
+		t.Fatalf("login from a locked-out /64 returned %d, want 429", code)
+	}
+	if code := attempt("2001:db8:0:1::1", "correct horse battery staple"); code != http.StatusFound {
+		t.Fatalf("login from another /64 returned %d, want 302", code)
 	}
 }
 

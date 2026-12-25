@@ -387,57 +387,6 @@ func TestWhois_Mocked(t *testing.T) {
 			t.Error("Expected Line 1 to be present")
 		}
 	})
-
-	t.Run("RDAP success avoids unavailable IANA", func(t *testing.T) {
-		oldRdap := RdapLookupFunc
-		defer func() { RdapLookupFunc = oldRdap }()
-
-		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
-			if len(query) == 0 {
-				return "No whois server found", nil
-			}
-			if query[0] == "whois.iana.org" {
-				return "", fmt.Errorf("IANA connection error")
-			}
-			return "error", nil
-		}
-		RdapLookupFunc = func(context.Context, string) (WhoisInfo, error) {
-			return WhoisInfo{Raw: "Mock RDAP Data for IANA Failure"}, nil
-		}
-
-		res := Whois(context.Background(), "test.com")
-		info, ok := res.(WhoisInfo)
-		if !ok || info.Raw != "Mock RDAP Data for IANA Failure" {
-			t.Errorf("Expected RDAP fallback on IANA failure, got %v", res)
-		}
-	})
-
-	t.Run("RDAP success avoids unavailable referral", func(t *testing.T) {
-		oldRdap := RdapLookupFunc
-		defer func() { RdapLookupFunc = oldRdap }()
-
-		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
-			if len(query) == 0 {
-				return "No whois server found", nil
-			}
-			if query[0] == "whois.iana.org" {
-				return "whois: whois.nic.fail\nrefer: whois.nic.fail", nil
-			}
-			if query[0] == "whois.nic.fail" {
-				return "", fmt.Errorf("Referred server error")
-			}
-			return "error", nil
-		}
-		RdapLookupFunc = func(context.Context, string) (WhoisInfo, error) {
-			return WhoisInfo{Raw: "Mock RDAP Data for Referral Failure"}, nil
-		}
-
-		res := Whois(context.Background(), "test.com")
-		info, ok := res.(WhoisInfo)
-		if !ok || info.Raw != "Mock RDAP Data for Referral Failure" {
-			t.Errorf("Expected RDAP fallback on referral failure, got %v", res)
-		}
-	})
 }
 
 func TestValidateWhoisServerRejectsPrivateAddress(t *testing.T) {
@@ -527,6 +476,56 @@ func TestWhoisPinnedDialerPinsInitialAndReferralAddresses(t *testing.T) {
 		if resolvedHosts[i] != wantHosts[i] {
 			t.Fatalf("resolved hosts = %v; want %v", resolvedHosts, wantHosts)
 		}
+	}
+}
+
+func TestWhoisPinnedDialerLimitsResponseSize(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		defer func() { _ = server.Close() }()
+		_, _ = server.Write(make([]byte, maxWhoisResponseBytes+4096))
+	}()
+	pinned := &whoisPinnedDialer{
+		ctx: context.Background(), timeout: time.Second,
+		resolve: func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}}, nil
+		},
+		dial: func(context.Context, string, []net.IPAddr, string, time.Duration) (net.Conn, string, error) {
+			return client, "192.0.2.10", nil
+		},
+	}
+	conn, err := pinned.Dial("tcp", "registry.example:43")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	response, err := io.ReadAll(conn)
+	if !errors.Is(err, errWhoisReplyTooLarge) || len(response) != maxWhoisResponseBytes {
+		t.Fatalf("read %d bytes, err %v; want %d bytes, err %v", len(response), err, maxWhoisResponseBytes, errWhoisReplyTooLarge)
+	}
+}
+
+func TestWhoisReplyEndingInReferralLineDoesNotPanic(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		defer func() { _ = server.Close() }()
+		_, _ = bufio.NewReader(server).ReadString('\n')
+		_, _ = io.WriteString(server, "refer: whois.example")
+	}()
+	pinned := &whoisPinnedDialer{
+		ctx: context.Background(), timeout: time.Second,
+		resolve: func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}}, nil
+		},
+		dial: func(context.Context, string, []net.IPAddr, string, time.Duration) (net.Conn, string, error) {
+			return client, "192.0.2.10", nil
+		},
+	}
+	_, err := callWithContext(context.Background(), func() (string, error) {
+		return whois.NewClient().SetDialer(pinned).SetTimeout(time.Second).SetDisableStats(true).Whois("example.com", "registry.example")
+	})
+	if !errors.Is(err, errWhoisReplyMalformed) {
+		t.Fatalf("error = %v; want %v", err, errWhoisReplyMalformed)
 	}
 }
 

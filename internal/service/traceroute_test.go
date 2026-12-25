@@ -39,7 +39,7 @@ func TestTraceroute_Success(t *testing.T) {
 	}
 
 	lines := 0
-	err := Traceroute(context.Background(), "example.com", func(line string) {
+	err := Traceroute(context.Background(), "8.8.8.8", func(line string) {
 		lines++
 	})
 	if err != nil {
@@ -59,7 +59,7 @@ func TestTraceroute_ErrorStart(t *testing.T) {
 	}
 
 	failed := false
-	err := Traceroute(context.Background(), "example.com", func(line string) {
+	err := Traceroute(context.Background(), "8.8.8.8", func(line string) {
 		if strings.Contains(line, "Failed to start") {
 			failed = true
 		}
@@ -85,7 +85,7 @@ func TestTraceroute_Stderr(t *testing.T) {
 	}
 
 	hasError := false
-	err := Traceroute(context.Background(), "example.com", func(line string) {
+	err := Traceroute(context.Background(), "8.8.8.8", func(line string) {
 		if strings.Contains(line, "Error: Permission denied") {
 			hasError = true
 		}
@@ -112,7 +112,7 @@ func TestTracerouteDrainsStdoutAndStderrConcurrently(t *testing.T) {
 	defer cancel()
 	started := time.Now()
 	foundHop := false
-	err := Traceroute(ctx, "example.com", func(line string) {
+	err := Traceroute(ctx, "8.8.8.8", func(line string) {
 		if strings.Contains(line, "1.1.1.1") {
 			foundHop = true
 		}

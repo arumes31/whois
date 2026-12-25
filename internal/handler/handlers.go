@@ -883,7 +883,7 @@ func (h *Handler) Login(c *echo.Context) error {
 		ctx := c.Request().Context()
 		// Count the attempt before comparing, so concurrent attempts cannot
 		// all pass a stale check; a successful login clears the counter.
-		failures, err := h.Storage.RecordLoginFailure(ctx, realIP, loginFailureWindow, maxLoginFailures)
+		failures, err := h.Storage.RecordLoginFailure(ctx, utils.ClientKey(realIP), loginFailureWindow, maxLoginFailures)
 		if err != nil {
 			// The route-local rate limiter still bounds attempts without Redis.
 			utils.Log.Warn("failed to record login attempt", utils.Field("ip", realIP), utils.Field("error", err.Error()))
@@ -907,7 +907,7 @@ func (h *Handler) Login(c *echo.Context) error {
 			if err := h.startConfigSession(c); err != nil {
 				return err
 			}
-			if err := h.Storage.ClearLoginFailures(ctx, realIP); err != nil {
+			if err := h.Storage.ClearLoginFailures(ctx, utils.ClientKey(realIP)); err != nil {
 				utils.Log.Warn("failed to reset login failure count", utils.Field("ip", realIP), utils.Field("error", err.Error()))
 			}
 			return c.Redirect(http.StatusFound, "/config")

@@ -940,6 +940,42 @@ func TestHandleWSEnforcesActiveConnectionLimits(t *testing.T) {
 	_ = replacement.Close()
 }
 
+func TestHandleWSClientLimitCoversIPv6Network(t *testing.T) {
+	e := echo.New()
+	h := NewHandler(storage.NewStorage("localhost", "6379"), &config.Config{
+		SkipOriginCheck:       true,
+		MaxWSConnections:      5,
+		MaxWSConnectionsPerIP: 1,
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = "[" + r.Header.Get("X-Test-Address") + "]:4000"
+		c := e.NewContext(r, w)
+		if err := h.HandleWS(c); err != nil {
+			e.HTTPErrorHandler(c, err)
+		}
+	}))
+	defer srv.Close()
+	dial := func(address string) (*websocket.Conn, error) {
+		connection, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), http.Header{"X-Test-Address": {address}})
+		return connection, err
+	}
+
+	first, err := dial("2001:db8::1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Close() }()
+	if second, err := dial("2001:db8::2"); err == nil {
+		_ = second.Close()
+		t.Error("a second address of the same /64 bypassed the per-client limit")
+	}
+	other, err := dial("2001:db8:0:1::1")
+	if err != nil {
+		t.Fatalf("client from another /64 was refused: %v", err)
+	}
+	_ = other.Close()
+}
+
 func TestWebSocketReservationIsRaceSafeAndPerIPBounded(t *testing.T) {
 	h := NewHandler(storage.NewStorage("localhost", "6379"), &config.Config{
 		MaxWSConnections:      2,

@@ -94,7 +94,7 @@ func TestNormalizeTargetClassifiesSpecialAddresses(t *testing.T) {
 func TestEnrichTargetBoundsReverseDNSLookups(t *testing.T) {
 	addresses := make([]netip.Addr, 12)
 	for i := range addresses {
-		addresses[i] = netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 1)})
+		addresses[i] = netip.AddrFrom4([4]byte{8, 8, 8, byte(i + 1)})
 	}
 	resolver := &fakeTargetResolver{
 		addresses: addresses,
@@ -118,6 +118,21 @@ func TestEnrichTargetBoundsReverseDNSLookups(t *testing.T) {
 	}
 }
 
+func TestEnrichTargetSkipsReverseDNSForBlockedAddresses(t *testing.T) {
+	var queried []string
+	resolver := &fakeTargetResolver{
+		addresses: []netip.Addr{netip.MustParseAddr("172.18.0.2"), netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("fd00::1")},
+		lookupAddr: func(_ context.Context, address string) ([]string, error) {
+			queried = append(queried, address)
+			return []string{"name.example."}, nil
+		},
+	}
+	got := enrichTarget(context.Background(), "example.test", resolver, time.Second)
+	if len(got.IPs) != 3 || len(queried) != 1 || queried[0] != "8.8.8.8" {
+		t.Fatalf("PTR queries = %v for %#v, want only 8.8.8.8", queried, got.IPs)
+	}
+}
+
 func TestEnrichTargetReverseDNSTimeout(t *testing.T) {
 	resolver := &fakeTargetResolver{
 		lookupAddr: func(ctx context.Context, address string) ([]string, error) {
@@ -126,7 +141,7 @@ func TestEnrichTargetReverseDNSTimeout(t *testing.T) {
 		},
 	}
 	started := time.Now()
-	got := enrichTarget(context.Background(), "203.0.113.1", resolver, 10*time.Millisecond)
+	got := enrichTarget(context.Background(), "8.8.8.8", resolver, 10*time.Millisecond)
 	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
 		t.Fatalf("reverse lookup ignored timeout and took %s", elapsed)
 	}

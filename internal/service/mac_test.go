@@ -98,7 +98,7 @@ func TestMACService(t *testing.T) {
 			OUIURL = oldURL
 			OUIPath = oldPath
 		}()
-		InitializeMACService()
+		InitializeMACServiceContext(context.Background())
 		if _, err := os.Stat(OUIPath); err != nil {
 			t.Fatalf("InitializeMACService did not download OUI data: %v", err)
 		}
@@ -137,7 +137,7 @@ func TestMACService(t *testing.T) {
 			OUIPath = oldPath
 		}()
 
-		InitializeMACService()
+		InitializeMACServiceContext(context.Background())
 		select {
 		case <-updated:
 		case <-time.After(time.Second):
@@ -348,10 +348,6 @@ func TestMACUpdater_StopCancelsInFlightUpdate(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("OUI updater did not finish after cancellation")
 	}
-}
-
-func TestLocalOUILookup(t *testing.T) {
-	// Wrapper for legacy if any, though subtests cover it.
 }
 
 type mockErrorTransport struct{}

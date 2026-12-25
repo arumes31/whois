@@ -60,7 +60,7 @@ var specialPrefixes = []struct {
 	{netip.MustParsePrefix("100:0:0:1::/64"), "reserved"},
 	{netip.MustParsePrefix("2001::/23"), "reserved"},
 	// Teredo has conditional reachability (N/A), not an explicit False.
-	// Retain its existing policy, just as for 6to4 outside this parent block.
+	// Retain its existing policy; 6to4 is handled by embeddedIPv4Prefixes.
 	{netip.MustParsePrefix("2001::/32"), "global"},
 	{netip.MustParsePrefix("2001:1::1/128"), "global"},
 	{netip.MustParsePrefix("2001:1::2/128"), "global"},
@@ -74,12 +74,23 @@ var specialPrefixes = []struct {
 	{netip.MustParsePrefix("2001:db8::/32"), "documentation"},
 	{netip.MustParsePrefix("3fff::/20"), "documentation"},
 	{netip.MustParsePrefix("5f00::/16"), "reserved"},
+	// Not in the IANA registries, but never a public destination: the Azure
+	// platform endpoint (WireServer), and deprecated IPv6 site-local space.
+	{netip.MustParsePrefix("168.63.129.16/32"), "reserved"},
+	{netip.MustParsePrefix("fec0::/10"), "reserved"},
 }
 
-// RFC 6052 well-known NAT64 prefix. IANA lists it as globally reachable, but a
-// NAT64 gateway forwards it to the embedded IPv4 address, so it inherits that
-// address's classification instead of being treated as a public destination.
-var nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+// Transition prefixes that carry an IPv4 destination at the given byte offset:
+// RFC 6052 well-known NAT64 and RFC 3056 6to4. IANA does not list them as
+// non-global, but a gateway forwards them to the embedded IPv4 address, so they
+// inherit that address's classification.
+var embeddedIPv4Prefixes = []struct {
+	prefix netip.Prefix
+	offset int
+}{
+	{netip.MustParsePrefix("64:ff9b::/96"), 12},
+	{netip.MustParsePrefix("2002::/16"), 2},
+}
 
 // NormalizeTarget recognizes user input and returns a canonical host-oriented target.
 func NormalizeTarget(input string) model.TargetInfo {
@@ -242,12 +253,16 @@ func isValidHostname(host string) bool {
 }
 
 func classifyIP(addr netip.Addr) model.IPMetadata {
-	addr = addr.Unmap()
-	if nat64WellKnownPrefix.Contains(addr) {
-		raw := addr.As16()
-		meta := classifyIP(netip.AddrFrom4([4]byte(raw[12:16])))
-		meta.Address, meta.Version = addr.String(), 6
-		return meta
+	// netip.Prefix.Contains never matches a zoned address, so a zone would skip
+	// every prefix check below.
+	addr = addr.Unmap().WithZone("")
+	for _, item := range embeddedIPv4Prefixes {
+		if item.prefix.Contains(addr) {
+			raw := addr.As16()
+			meta := classifyIP(netip.AddrFrom4([4]byte(raw[item.offset : item.offset+4])))
+			meta.Address, meta.Version = addr.String(), 6
+			return meta
+		}
 	}
 	meta := model.IPMetadata{
 		Address: addr.String(), Version: 6, IsPrivate: addr.IsPrivate(), IsLoopback: addr.IsLoopback(),
@@ -325,6 +340,11 @@ func enrichTarget(ctx context.Context, input string, resolver targetResolver, re
 		if reverseCtx.Err() != nil {
 			info.Warnings = append(info.Warnings, "Reverse DNS lookup stopped: "+reverseCtx.Err().Error())
 			break
+		}
+		// PTR names of addresses the policy blocks would disclose internal hosts
+		// and containers known to the system resolver.
+		if !addressAllowed(info.IPs[i]) {
+			continue
 		}
 		names, err := resolver.LookupAddr(reverseCtx, info.IPs[i].Address)
 		if err == nil {

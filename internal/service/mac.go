@@ -36,10 +36,6 @@ func MACDatabaseAvailable() bool {
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
-func InitializeMACService() {
-	InitializeMACServiceContext(context.Background())
-}
-
 // InitializeMACServiceContext loads local OUI data, optionally downloads a
 // missing copy, and starts periodic updates unless the lifecycle is canceled.
 func InitializeMACServiceContext(ctx context.Context) {
