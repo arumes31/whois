@@ -21,8 +21,11 @@ func (h *Handler) DNSLookup(c *echo.Context) error {
 		recordType = "A"
 	}
 	target := utils.NormalizeTarget(domain)
-	if !target.Valid || !target.Networkable || !utils.IsValidTarget(target.Host) {
+	if !target.Valid || !target.Networkable {
 		return c.HTML(http.StatusBadRequest, `<div class="alert-err">Error: invalid DNS target</div>`)
+	}
+	if !utils.IsValidTarget(target.Host) {
+		return c.HTML(http.StatusBadRequest, `<div class="alert-err">Error: lookups are disabled by server policy for this target</div>`)
 	}
 	isIP := target.Kind == model.TargetKindIPv4 || target.Kind == model.TargetKindIPv6
 	detail, lookupErr := h.DNS.LookupTypeDetailed(c.Request().Context(), target.Host, recordType, isIP)

@@ -111,8 +111,8 @@ func TestDNSLookupRejectsInvalidTargetsAndTypeCombinations(t *testing.T) {
 		{"IP with A", "8.8.8.8", "A", "only PTR lookups apply"},
 		{"domain with PTR", "example.test", "PTR", "PTR lookups require an IP"},
 		{"profile target", "AS13335", "A", "invalid DNS target"},
-		{"private reverse", "10.0.0.1", "PTR", "invalid DNS target"},
-		{"loopback reverse", "::1", "PTR", "invalid DNS target"},
+		{"private reverse", "10.0.0.1", "PTR", "disabled by server policy"},
+		{"loopback reverse", "::1", "PTR", "disabled by server policy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := focusedDNSRequest(t, h, tc.target, tc.recordType)
