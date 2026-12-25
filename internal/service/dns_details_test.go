@@ -290,6 +290,8 @@ func TestResolverLabelHidesInternalResolvers(t *testing.T) {
 		"https://cloudflare-dns.com/dns-query": "https://cloudflare-dns.com/dns-query",
 		"10.0.0.2:53":                          internalResolver,
 		"[fd00::2]:53":                         internalResolver,
+		"[::ffff:127.0.0.1]":                   internalResolver,
+		"[fe80::1%eth0.10]:53":                 internalResolver,
 		"unbound:53":                           internalResolver,
 		"pihole.LAN.:53":                       internalResolver,
 		"https://dns.corp.internal/dns-query":  internalResolver,
