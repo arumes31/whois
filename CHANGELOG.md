@@ -39,7 +39,8 @@ No version has been released yet: `latest` follows `main`, and `sha-<commit>` im
 
 ### Security
 
-- History diffs above 1000 lines are no longer computed, which bounds the memory one request can use (2026-12-25).
+- A malformed WHOIS reply can no longer stop the server (2026-12-25).
+- A history diff is no longer computed when its two snapshots together exceed 1000 lines, which bounds the memory one request can use (2026-12-25).
 - Response headers and WHOIS replies from remote servers are read up to a fixed size (2026-12-25).
 - Refused addresses get no reverse DNS lookup, and single-record DNS lookups follow the same address policy as every other check (2026-12-25).
 - 6to4 addresses are checked by their embedded IPv4 address; the Azure platform endpoint and IPv6 site-local addresses are refused (2026-12-25).
