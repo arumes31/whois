@@ -353,7 +353,7 @@ func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model
 		switch {
 		case bytes.Equal(previousPretty, currentPretty):
 			diffs = append(diffs, "No changes")
-		case bytes.Count(previousPretty, newline)+bytes.Count(currentPretty, newline) > maxHistoryDiffLines:
+		case bytes.Count(previousPretty, newline)+bytes.Count(currentPretty, newline)+2 > maxHistoryDiffLines: // neither side ends in a newline
 			diffs = append(diffs, "Diff too large to display")
 		default:
 			edits := myers.ComputeEdits(span.URIFromPath("previous"), string(previousPretty), string(currentPretty))

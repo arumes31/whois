@@ -937,6 +937,9 @@ func TestStorage_HistoryDiffIsLimitedBySize(t *testing.T) {
 	}
 	for _, tt := range []struct{ name, previous, current, want string }{
 		{"large change", records(1, 600), records(2, 600), "Diff too large to display"},
+		// A snapshot of n records is n+4 lines long.
+		{"1000 lines", records(1, 496), records(2, 496), `+    "10.2.0.0"`},
+		{"1002 lines", records(1, 497), records(2, 497), "Diff too large to display"},
 		{"large but unchanged", records(1, 600), records(1, 600), "No changes"},
 		{"normal change", records(1, 20), records(2, 20), `+    "10.2.0.0"`},
 	} {
