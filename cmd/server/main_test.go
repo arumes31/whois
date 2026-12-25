@@ -81,6 +81,7 @@ func TestNewServer(t *testing.T) {
 	}
 
 	t.Run("RequestLogOmitsQuery", func(t *testing.T) {
+		requestLogs.TakeAll() // the request above logged the same path
 		req := httptest.NewRequest(http.MethodGet, "/livez?code=authorization-code&state=flow-state", nil)
 		e.ServeHTTP(httptest.NewRecorder(), req)
 		entries := requestLogs.FilterMessage("request").All()
