@@ -958,10 +958,59 @@ func TestStorage_HistoryEntrySizeLimit(t *testing.T) {
 	}
 }
 
+// removeDuringMigrationClient removes a target after its history was found.
+type removeDuringMigrationClient struct {
+	RedisClient
+	remove func()
+}
+
+func (c *removeDuringMigrationClient) runRemove() {
+	if c.remove != nil {
+		remove := c.remove
+		c.remove = nil
+		remove()
+	}
+}
+
+func (c *removeDuringMigrationClient) Pipeline() redis.Pipeliner {
+	c.runRemove()
+	return c.RedisClient.Pipeline()
+}
+
+func (c *removeDuringMigrationClient) Eval(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+	c.runRemove()
+	return c.RedisClient.Eval(ctx, script, keys, args...)
+}
+
+func TestStorage_RemovalDuringMigrationRestoresTTL(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	if err := s.AddMonitoredItem(ctx, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMonitoredDNSHistory(ctx, "example.com", map[string][]string{"A": {"192.0.2.1"}}); err != nil {
+		t.Fatal(err)
+	}
+	inner := s.Client
+	s.Client = &removeDuringMigrationClient{RedisClient: inner, remove: func() {
+		other := &Storage{Client: inner}
+		if err := other.RemoveMonitoredItem(ctx, "example.com"); err != nil {
+			t.Error(err)
+		}
+	}}
+	if err := s.migrateDNSHistoryRetention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ttl, err := inner.(*redis.Client).TTL(ctx, dnsHistoryKeyPrefix+"example.com").Result()
+	if err != nil || ttl <= 0 {
+		t.Errorf("history of the removed target has TTL %v, err %v", ttl, err)
+	}
+}
+
 func TestStorage_OldHistoryHidesInternalAddresses(t *testing.T) {
 	s := setupMiniredis(t)
 	ctx := context.Background()
-	if err := s.AddDNSHistory(ctx, "intranet.example", map[string][]string{"A": {"10.0.0.5"}}); err != nil {
+	if err := s.AddDNSHistory(ctx, "intranet.example", map[string][]string{"A": {"10.0.0.5"}, "TXT": {"old <fd00::1>", "a&10.0.0.5"}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, hide := range []bool{false, true} {
@@ -970,8 +1019,10 @@ func TestStorage_OldHistoryHidesInternalAddresses(t *testing.T) {
 		if err != nil || len(entries) != 1 {
 			t.Fatalf("history = %v, err %v", entries, err)
 		}
-		if shown := strings.Contains(entries[0].Result, "10.0.0.5"); shown == hide {
-			t.Errorf("with HideInternalAddresses %v the entry is %s", hide, entries[0].Result)
+		for _, address := range []string{"10.0.0.5", "fd00::1"} {
+			if shown := strings.Contains(entries[0].Result, address); shown == hide {
+				t.Errorf("with HideInternalAddresses %v the entry is %s", hide, entries[0].Result)
+			}
 		}
 	}
 }
