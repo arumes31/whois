@@ -449,6 +449,14 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 			}
 		}
 	}
+	if !isIP && !h.AppConfig.EnableDNS {
+		for name, requested := range map[string]bool{"subdomains": cfg.Subdomains, "trace": cfg.Trace} {
+			if requested {
+				send(name, map[string]string{"status": "skipped", "reason": "DNS lookups are disabled on this server."})
+				sendDone(name)
+			}
+		}
+	}
 	if cfg.Subdomains && !isIP && h.AppConfig.EnableDNS {
 		wg.Add(1)
 		go func() {

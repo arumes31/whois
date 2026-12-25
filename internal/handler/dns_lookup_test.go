@@ -191,16 +191,28 @@ func TestDisabledDNSSendsNoQueries(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	skipped, done := map[string]bool{}, map[string]bool{}
 	for {
 		var msg WSMessage
 		if err := ws.ReadJSON(&msg); err != nil {
 			t.Fatal(err)
 		}
-		if msg.Service == "trace" || msg.Service == "subdomains" || msg.Service == "dns" {
+		data, _ := msg.Data.(map[string]interface{})
+		switch {
+		case msg.Type == "done":
+			done[msg.Service] = true
+		case data["status"] == "skipped":
+			skipped[msg.Service] = true
+		case msg.Service == "trace" || msg.Service == "subdomains" || msg.Service == "dns":
 			t.Errorf("module %q ran although DNS is disabled", msg.Service)
 		}
 		if msg.Type == "all_done" {
 			break
+		}
+	}
+	for _, module := range []string{"trace", "subdomains"} {
+		if !skipped[module] || !done[module] {
+			t.Errorf("module %q: skipped %v, done %v", module, skipped[module], done[module])
 		}
 	}
 	if n := queries.Load(); n != 0 {
