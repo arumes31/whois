@@ -364,11 +364,6 @@ func (s *Storage) GetHistoryWithDiffs(ctx context.Context, item string) ([]model
 	return entries, diffs, nil
 }
 
-type HistoryMetadata struct {
-	RecordCount int `json:"record_count"`
-	Version     int `json:"version"`
-}
-
 func (s *Storage) AddDNSHistory(ctx context.Context, item string, result interface{}) error {
 	return s.addDNSHistory(ctx, item, result, false)
 }

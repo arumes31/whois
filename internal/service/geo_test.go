@@ -119,10 +119,10 @@ func TestInitializeGeoDB(t *testing.T) {
 	}()
 
 	// Missing credentials leave remote updates disabled.
-	InitializeGeoDB("", "")
+	InitializeGeoDBContext(context.Background(), "", "")
 
 	// Complete credentials use HTTP Basic authentication and never enter the URL.
-	InitializeGeoDB("testkey", "testaccount")
+	InitializeGeoDBContext(context.Background(), "testkey", "testaccount")
 	if captured == nil {
 		t.Fatal("credentialed initialization did not request the MaxMind database")
 	}
@@ -187,7 +187,7 @@ func TestInitializeGeoDB_Background(t *testing.T) {
 		ReloadGeoDB()
 	}()
 
-	InitializeGeoDB("test", "test")
+	InitializeGeoDBContext(context.Background(), "test", "test")
 	select {
 	case <-updated:
 	case <-time.After(time.Second):

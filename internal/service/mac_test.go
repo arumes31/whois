@@ -98,7 +98,7 @@ func TestMACService(t *testing.T) {
 			OUIURL = oldURL
 			OUIPath = oldPath
 		}()
-		InitializeMACService()
+		InitializeMACServiceContext(context.Background())
 		if _, err := os.Stat(OUIPath); err != nil {
 			t.Fatalf("InitializeMACService did not download OUI data: %v", err)
 		}
@@ -137,7 +137,7 @@ func TestMACService(t *testing.T) {
 			OUIPath = oldPath
 		}()
 
-		InitializeMACService()
+		InitializeMACServiceContext(context.Background())
 		select {
 		case <-updated:
 		case <-time.After(time.Second):

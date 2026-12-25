@@ -1146,7 +1146,7 @@ func TestHandlers(t *testing.T) {
 			Transport: &mockGeoTransport{},
 		}
 
-		service.InitializeGeoDB("test", "test")
+		service.InitializeGeoDBContext(context.Background(), "test", "test")
 
 		req := httptest.NewRequest(http.MethodPost, "/config/update-geo", nil)
 		rec := httptest.NewRecorder()
@@ -1163,7 +1163,7 @@ func TestHandlers(t *testing.T) {
 		oldClient := service.GeoHTTPClient
 		defer func() { service.GeoHTTPClient = oldClient }()
 		service.GeoHTTPClient = &http.Client{Transport: &failingGeoTransport{}}
-		service.InitializeGeoDB("", "")
+		service.InitializeGeoDBContext(context.Background(), "", "")
 		req := httptest.NewRequest(http.MethodPost, "/update-geo", nil)
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
