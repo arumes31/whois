@@ -400,6 +400,7 @@ func resolverLabel(resolver string) string {
 	} else if splitHost, _, err := net.SplitHostPort(resolver); err == nil {
 		host = splitHost
 	}
+	host, _, _ = strings.Cut(strings.Trim(host, "[]"), "%") // ParseIP takes no brackets or zone
 	ip := net.ParseIP(host)
 	name := strings.ToLower(strings.TrimSuffix(host, "."))
 	internalName := !strings.Contains(name, ".") || slices.ContainsFunc(internalNameSuffixes, func(suffix string) bool {
