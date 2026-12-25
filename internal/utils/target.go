@@ -341,6 +341,11 @@ func enrichTarget(ctx context.Context, input string, resolver targetResolver, re
 			info.Warnings = append(info.Warnings, "Reverse DNS lookup stopped: "+reverseCtx.Err().Error())
 			break
 		}
+		// PTR names of addresses the policy blocks would disclose internal hosts
+		// and containers known to the system resolver.
+		if !addressAllowed(info.IPs[i]) {
+			continue
+		}
 		names, err := resolver.LookupAddr(reverseCtx, info.IPs[i].Address)
 		if err == nil {
 			if len(names) > maxReverseDNSNames {
