@@ -505,6 +505,30 @@ func TestWhoisPinnedDialerLimitsResponseSize(t *testing.T) {
 	}
 }
 
+func TestWhoisReplyEndingInReferralLineDoesNotPanic(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		defer func() { _ = server.Close() }()
+		_, _ = bufio.NewReader(server).ReadString('\n')
+		_, _ = io.WriteString(server, "refer: whois.example")
+	}()
+	pinned := &whoisPinnedDialer{
+		ctx: context.Background(), timeout: time.Second,
+		resolve: func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}}, nil
+		},
+		dial: func(context.Context, string, []net.IPAddr, string, time.Duration) (net.Conn, string, error) {
+			return client, "192.0.2.10", nil
+		},
+	}
+	_, err := callWithContext(context.Background(), func() (string, error) {
+		return whois.NewClient().SetDialer(pinned).SetTimeout(time.Second).SetDisableStats(true).Whois("example.com", "registry.example")
+	})
+	if !errors.Is(err, errWhoisReplyMalformed) {
+		t.Fatalf("error = %v; want %v", err, errWhoisReplyMalformed)
+	}
+}
+
 func TestRDAPRequestUsesCallerContextAndTargetKind(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

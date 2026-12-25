@@ -67,7 +67,10 @@ type RegistrationContact struct {
 	Phone string `json:"phone,omitempty"`
 }
 
-var errRegistrationNotFound = errors.New("registration record not found")
+var (
+	errRegistrationNotFound = errors.New("registration record not found")
+	errWhoisReplyMalformed  = errors.New("the WHOIS server sent a malformed reply")
+)
 
 // WhoisFunc performs WHOIS lookups. The context-aware signature ensures that
 // connection setup uses the same caller cancellation and address policy as the
@@ -100,6 +103,14 @@ type whoisResult struct {
 func callWithContext(ctx context.Context, lookup func() (string, error)) (string, error) {
 	result := make(chan whoisResult, 1)
 	go func() {
+		// The WHOIS library panics on a reply that ends inside a referral line,
+		// and an unrecovered panic in this goroutine would stop the server.
+		defer func() {
+			if cause := recover(); cause != nil {
+				utils.Log.Error("WHOIS lookup panicked", utils.Field("panic", cause))
+				result <- whoisResult{err: errWhoisReplyMalformed}
+			}
+		}()
 		raw, err := lookup()
 		result <- whoisResult{raw: raw, err: err}
 	}()
