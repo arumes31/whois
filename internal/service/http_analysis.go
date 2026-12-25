@@ -45,7 +45,7 @@ func GetHTTPInfo(ctx context.Context, target string) *model.HTTPInfo {
 
 	probe, err := probeHTTPTarget(ctx, targetInfo, doHTTPProbe)
 	if err != nil {
-		return &model.HTTPInfo{Error: fmt.Sprintf("http probe failed: %v", err)}
+		return &model.HTTPInfo{Error: "http probe failed: " + utils.PublicError(err)}
 	}
 
 	resp := probe.response

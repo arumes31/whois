@@ -79,7 +79,7 @@ func TestDNSDetailsDistinguishAnswersAndNegativeResponses(t *testing.T) {
 			if detail.Status != tc.status || detail.Rcode != tc.rcode || len(detail.Records) != tc.records || len(detail.Aliases) != tc.aliases {
 				t.Fatalf("unexpected detail: %+v", detail)
 			}
-			if detail.QueryName != tc.name+".example.test." || detail.QueryType != "A" || detail.Resolver != resolver || detail.Transport != "udp" {
+			if detail.QueryName != tc.name+".example.test." || detail.QueryType != "A" || detail.Resolver != internalResolver || detail.Transport != "udp" {
 				t.Fatalf("incorrect query provenance: %+v", detail)
 			}
 			if detail.ObservedAt.Before(before) || detail.ObservedAt.After(time.Now()) {
@@ -179,7 +179,7 @@ func TestDNSDetailsDoHAndFailoverProvenance(t *testing.T) {
 	}), "udp")
 	service := NewDNSService(failing+","+server.URL, "")
 	detail, err := service.LookupTypeDetailed(context.Background(), "example.test", "A", false)
-	if err != nil || detail.Resolver != server.URL || detail.Transport != "doh" || detail.Status != "answer" {
+	if err != nil || detail.Resolver != internalResolver || detail.Transport != "doh" || detail.Status != "answer" {
 		t.Fatalf("winning provenance = %+v, error=%v", detail, err)
 	}
 }
@@ -254,7 +254,7 @@ func TestDNSDetailsDeadlineRetainsFailureProvenance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	detail, err := service.LookupTypeDetailed(ctx, "example.test", "A", false)
-	if !errors.Is(err, context.DeadlineExceeded) || detail.Status != "error" || detail.Error == "" || detail.Rcode != "" || detail.Resolver != resolver || detail.Transport != "udp" {
+	if !errors.Is(err, context.DeadlineExceeded) || detail.Status != "error" || detail.Error == "" || detail.Rcode != "" || detail.Resolver != internalResolver || detail.Transport != "udp" {
 		t.Fatalf("deadline evidence = %+v, error=%v", detail, err)
 	}
 }
@@ -279,5 +279,44 @@ func TestDNSDetailsDeadlineDoesNotDependOnContextTimer(t *testing.T) {
 	}
 	if service.failures[resolver] != 0 {
 		t.Fatalf("caller deadline penalized resolver: %d failures", service.failures[resolver])
+	}
+}
+
+func TestResolverLabelHidesInternalResolvers(t *testing.T) {
+	for resolver, want := range map[string]string{
+		"1.1.1.1:53":                           "1.1.1.1:53",
+		"[2606:4700:4700::1111]:53":            "[2606:4700:4700::1111]:53",
+		"dns.google:53":                        "dns.google:53",
+		"https://cloudflare-dns.com/dns-query": "https://cloudflare-dns.com/dns-query",
+		"10.0.0.2:53":                          internalResolver,
+		"[fd00::2]:53":                         internalResolver,
+		"unbound:53":                           internalResolver,
+		"pihole.LAN.:53":                       internalResolver,
+		"https://dns.corp.internal/dns-query":  internalResolver,
+		"https://192.168.1.2/dns-query":        internalResolver,
+	} {
+		if got := resolverLabel(resolver); got != want {
+			t.Errorf("resolverLabel(%q) = %q, want %q", resolver, got, want)
+		}
+	}
+}
+
+func TestDNSErrorsDoNotNameInternalResolvers(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	defer untrusted.Close()
+	service := NewDNSService("127.0.0.1:1,"+closed.URL+"/dns-query,"+untrusted.URL+"/dns-query", "")
+	detail, err := service.LookupTypeDetailed(context.Background(), "example.test", "A", false)
+	if err == nil {
+		t.Fatal("lookup through closed resolvers succeeded")
+	}
+	if !strings.Contains(err.Error(), internalResolver+": certificate is not valid") {
+		t.Errorf("certificate failure shown as %q", err)
+	}
+	for _, text := range []string{err.Error(), detail.Error, detail.Resolver} {
+		if strings.Contains(text, "127.0.0.1") || !strings.Contains(text, internalResolver) {
+			t.Errorf("text shown to visitors = %q", text)
+		}
 	}
 }

@@ -647,13 +647,8 @@ func TestHandleWS_Errors(t *testing.T) {
 func TestHandleWSKeepsReadingWhileTargetWaitsForCapacity(t *testing.T) {
 	e := echo.New()
 	h := NewHandler(storage.NewStorage("localhost", "6379"), &config.Config{MaxTargetConcurrency: 1, MaxServiceConcurrency: 1})
-	h.targetSem <- struct{}{}
-	defer func() {
-		select {
-		case <-h.targetSem:
-		default:
-		}
-	}()
+	h.targetSem.slots <- struct{}{}
+	defer func() { <-h.targetSem.slots }()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = h.HandleWS(e.NewContext(r, w))
@@ -687,8 +682,8 @@ func TestHandleWSKeepsReadingWhileTargetWaitsForCapacity(t *testing.T) {
 func TestHandleWSBoundsQueuedTargets(t *testing.T) {
 	e := echo.New()
 	h := NewHandler(storage.NewStorage("localhost", "6379"), &config.Config{MaxTargetConcurrency: 1, MaxServiceConcurrency: 1})
-	h.targetSem <- struct{}{}
-	defer func() { <-h.targetSem }()
+	h.targetSem.slots <- struct{}{}
+	defer func() { <-h.targetSem.slots }()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = h.HandleWS(e.NewContext(r, w))

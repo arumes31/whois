@@ -45,6 +45,10 @@ func main() {
 	utils.SetAllowLoopbackIPs(cfg.AllowLoopbackIPs)
 	utils.SetAllowLinkLocalIPs(cfg.AllowLinkLocalIPs)
 
+	if cfg.AllowedDomain == "" {
+		utils.Log.Warn("ALLOWED_DOMAIN is not set: requests for any host name are accepted")
+	}
+
 	server, closeServer := NewServer(cfg)
 
 	// Start server
@@ -169,6 +173,15 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 		},
 	}))
 	e.Use(middleware.Recover())
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if !handler.RequestHostAllowed(c.Request(), cfg) {
+				utils.Log.Warn("request refused: host is not in ALLOWED_DOMAIN", utils.Field("host", c.Request().Host))
+				return c.String(http.StatusForbidden, "This host name is not allowed. Set ALLOWED_DOMAIN to the domain you use.\n")
+			}
+			return next(c)
+		}
+	})
 	var allowOrigins []string
 	if cfg.CORSOrigins != "" {
 		for _, org := range strings.Split(cfg.CORSOrigins, ",") {

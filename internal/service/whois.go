@@ -350,7 +350,7 @@ func Whois(ctx context.Context, target string) interface{} {
 		return fmt.Sprintf("WHOIS error: %v", ctx.Err())
 	}
 	if err != nil {
-		return fmt.Sprintf("WHOIS error: %v", err)
+		return "WHOIS error: " + utils.PublicError(err)
 	}
 	if isErrorResponse(raw) {
 		return "WHOIS error: no usable registration data returned by RDAP or WHOIS"

@@ -37,7 +37,7 @@ func tracerouteWithTimeout(ctx context.Context, target string, timeout time.Dura
 			callback("Traceroute timed out after " + timeout.String())
 			return context.DeadlineExceeded
 		} else {
-			callback("Error: invalid or disallowed target for traceroute: " + err.Error())
+			callback("Error: invalid or disallowed target for traceroute: " + utils.PublicError(err))
 			return err
 		}
 	}

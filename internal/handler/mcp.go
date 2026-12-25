@@ -47,12 +47,11 @@ func (h *Handler) newMCPServer(write bool) *mcp.Server {
 				return nil, nil, errors.New("invalid or non-networkable target")
 			}
 			// Share the diagnostic-chain limit with browser and bulk lookups.
-			select {
-			case h.targetSem <- struct{}{}:
-				defer func() { <-h.targetSem }()
-			case <-ctx.Done():
+			release, ok := h.targetSem.acquire(ctx)
+			if !ok {
 				return nil, nil, ctx.Err()
 			}
+			defer release()
 			cfg := h.AppConfig
 			return nil, h.queryItem(ctx, in.Target, cfg.EnableDNS, cfg.EnableWhois, cfg.EnableCT, cfg.EnableSSL, cfg.EnableHTTP, cfg.EnableGeo), nil
 		})

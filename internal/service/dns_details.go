@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"whois/internal/model"
+	"whois/internal/utils"
 
 	"github.com/miekg/dns"
 )
@@ -130,7 +132,14 @@ func (s *DNSService) queryDetailed(ctx context.Context, target string, qtype uin
 			return detail, contextErr
 		}
 		s.recordResolverResult(resolver, err)
-		resolverErrors = append(resolverErrors, resolver+": "+err.Error())
+		label, message := resolverLabel(resolver), utils.PublicError(err)
+		var certErr *tls.CertificateVerificationError
+		if label == internalResolver && errors.As(err, &certErr) {
+			// The full text names the resolver and the hosts in its certificate.
+			utils.Log.Warn("DNS resolver certificate refused", utils.Field("resolver", resolver), utils.Field("error", err.Error()))
+			message = "certificate is not valid"
+		}
+		resolverErrors = append(resolverErrors, label+": "+message)
 	}
 	return detail, fmt.Errorf("all resolvers failed: %s", strings.Join(resolverErrors, "; "))
 }

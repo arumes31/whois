@@ -734,13 +734,25 @@ func TestStorage_ConfigSessionLifecycle(t *testing.T) {
 	if err := s.StoreConfigSession(ctx, token, ttl); err != nil {
 		t.Fatal(err)
 	}
-	mr.FastForward(ttl + time.Second)
+	// Redis evicts only keys with a TTL to make room for cached lookups.
+	if got := mr.TTL(configSessionsKey); got != 0 {
+		t.Fatalf("sessions have a TTL of %v, so Redis could evict them", got)
+	}
+	if _, err := mr.ZAdd(configSessionsKey, float64(time.Now().Add(-time.Second).Unix()), configSessionDigest(token)); err != nil {
+		t.Fatal(err)
+	}
 	active, err = s.ConfigSessionActive(ctx, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if active {
 		t.Fatal("expired configuration session remains active")
+	}
+	if err := s.StoreConfigSession(ctx, "another token", ttl); err != nil {
+		t.Fatal(err)
+	}
+	if members, err := mr.ZMembers(configSessionsKey); err != nil || len(members) != 1 {
+		t.Fatalf("stored sessions = %v, %v; want the expired one removed", members, err)
 	}
 }
 
@@ -974,5 +986,76 @@ func TestStorage_HistoryDiffsStopWhenCanceled(t *testing.T) {
 	s.Client = cancelAfterLRange{s.Client, cancel}
 	if _, _, err := s.GetHistoryWithDiffs(ctx, "canceled.example"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error after the client went away = %v, want context.Canceled", err)
+	}
+}
+
+func TestStorage_SetCacheRefusesLargeValues(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	if err := s.SetCache(ctx, "large", strings.Repeat("a", maxCacheValueBytes), time.Minute); !errors.Is(err, errCacheValueTooLarge) {
+		t.Fatalf("SetCache error = %v, want a refusal", err)
+	}
+	if err := s.SetCache(ctx, "fits", strings.Repeat("a", maxCacheValueBytes-2), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStorage_VisitorsCannotPushOutMonitoredHistory(t *testing.T) {
+	s := setupMiniredis(t)
+	ctx := context.Background()
+	const item = "monitored.example"
+	record := func(value string) map[string]string { return map[string]string{"A": value} }
+	scheduled := func() (results []string) {
+		t.Helper()
+		entries, err := s.GetDNSHistory(ctx, item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) > 100 {
+			t.Fatalf("history has %d entries, want at most 100", len(entries))
+		}
+		stored, err := s.Client.LRange(ctx, dnsHistoryKeyPrefix+item, 0, -1).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range stored {
+			var entry storedHistoryEntry
+			if err := json.Unmarshal([]byte(raw), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry.Scheduled {
+				results = append(results, entry.Result)
+			}
+		}
+		return results
+	}
+
+	if err := s.AddMonitoredDNSHistory(ctx, item, record("first")); err != nil {
+		t.Fatal(err)
+	}
+	// The job sees what a visitor saw just before: the entry becomes its own.
+	if err := s.AddDNSHistory(ctx, item, record("https://second/")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMonitoredDNSHistory(ctx, item, record("https://second/")); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 150 {
+		if err := s.AddDNSHistory(ctx, item, record(fmt.Sprintf("visitor-%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := scheduled(); len(got) != 2 || got[0] != `{"A":"https://second/"}` || got[1] != `{"A":"first"}` {
+		t.Fatalf("scheduled snapshots after 150 visitor lookups = %q", got)
+	}
+
+	// Without visitor entries left, the oldest snapshot makes room.
+	for i := range 100 {
+		if err := s.AddMonitoredDNSHistory(ctx, item, record(fmt.Sprintf("job-%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := scheduled(); len(got) != 100 || got[0] != `{"A":"job-99"}` || got[99] != `{"A":"job-0"}` {
+		t.Fatalf("got %d scheduled snapshots, want job-99 to job-0", len(got))
 	}
 }

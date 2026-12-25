@@ -175,7 +175,7 @@ func scanPortsStreamWithOptions(
 		if contextErr := ctx.Err(); contextErr != nil {
 			result.Error = append(result.Error, fmt.Sprintf("scan canceled: %v", contextErr))
 		} else {
-			result.Error = append(result.Error, err.Error())
+			result.Error = append(result.Error, utils.PublicError(err))
 		}
 		result.Elapsed = time.Since(start).Seconds()
 		return result

@@ -93,6 +93,23 @@ func TestNewServer(t *testing.T) {
 		}
 	})
 
+	t.Run("RefusesForeignHostNames", func(t *testing.T) {
+		cfg.AllowedDomain = "example.com"
+		defer func() { cfg.AllowedDomain = "" }()
+		for _, path := range []string{"/livez", "/metrics", "/ws", "/static/js/util.js", "/no-such-page"} {
+			for host, refused := range map[string]bool{"rebind.example.net": true, "whois.example.com": false} {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Host = host
+				req.RemoteAddr = "127.0.0.1:1234"
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				if got := strings.Contains(rec.Body.String(), "ALLOWED_DOMAIN"); got != refused || (refused && rec.Code != http.StatusForbidden) {
+					t.Errorf("%s for host %s: status %d, refused %v, want %v", path, host, rec.Code, got, refused)
+				}
+			}
+		}
+	})
+
 	t.Run("MetricsRejectsSpoofedForwardedIP", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 		req.RemoteAddr = "198.51.100.20:1234"

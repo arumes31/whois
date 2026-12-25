@@ -44,6 +44,10 @@ type RedisClient interface {
 	GetDel(ctx context.Context, key string) *redis.StringCmd
 	LLen(ctx context.Context, key string) *redis.IntCmd
 	SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) *redis.BoolCmd
+	ZAdd(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd
+	ZRem(ctx context.Context, key string, members ...interface{}) *redis.IntCmd
+	ZRemRangeByScore(ctx context.Context, key, min, max string) *redis.IntCmd
+	ZScore(ctx context.Context, key, member string) *redis.FloatCmd
 }
 
 type Storage struct {
@@ -69,9 +73,15 @@ const (
 	dnsHistoryKeyPrefix         = "dns_history:"
 	dnsHistoryMigrationBatch    = 100
 	dnsHistoryMigrationMaxScans = 4
-	configSessionKeyPrefix      = "config_session:"
 	loginFailureKeyPrefix       = "login_failures:"
+	// configSessionsKey is a sorted set of session digests scored by expiry time.
+	// The key itself has no TTL, so Redis never evicts it to store lookups.
+	configSessionsKey = "config_sessions"
+	// maxCacheValueBytes keeps single results from crowding out the cache.
+	maxCacheValueBytes = 256 << 10
 )
+
+var errCacheValueTooLarge = errors.New("value is too large to cache")
 
 // ErrDNSHistoryCapacity indicates that a new target would exceed retention policy.
 var ErrDNSHistoryCapacity = errors.New("dns history target capacity reached")
@@ -114,17 +124,41 @@ if redis.call("SISMEMBER", targets_key, target) == 0 then
     redis.call("SADD", targets_key, target)
 end
 
+local function decode(raw)
+    local ok, decoded = pcall(cjson.decode, raw)
+    if ok and type(decoded) == "table" then
+        return decoded
+    end
+    return {}
+end
+
 local write_entry = true
 local current = redis.call("LINDEX", history_key, 0)
 if current then
-    local decoded_ok, decoded = pcall(cjson.decode, current)
-    if decoded_ok and type(decoded) == "table" and decoded["result"] == normalized_result then
+    local decoded = decode(current)
+    if decoded["result"] == normalized_result then
         write_entry = false
+        if force and not decoded["scheduled"] then
+            decoded["scheduled"] = true
+            redis.call("LSET", history_key, 0, cjson.encode(decoded))
+        end
     end
 end
 
 if write_entry then
     redis.call("LPUSH", history_key, entry)
+    local length = redis.call("LLEN", history_key)
+    if length > 100 then
+        -- Visitors' lookups make room first, so they cannot push out the
+        -- snapshots of a monitored target.
+        for i = 1, length do
+            local oldest = redis.call("LINDEX", history_key, -i)
+            if not decode(oldest)["scheduled"] then
+                redis.call("LREM", history_key, -1, oldest)
+                break
+            end
+        end
+    end
     redis.call("LTRIM", history_key, 0, 99)
 end
 redis.call("EXPIRE", history_key, ttl_seconds)
@@ -172,9 +206,9 @@ func (s *Storage) ConfigureDNSHistory(maxTargets int, ttl time.Duration) {
 	}
 }
 
-func configSessionKey(token string) string {
+func configSessionDigest(token string) string {
 	digest := sha256.Sum256([]byte(token))
-	return configSessionKeyPrefix + hex.EncodeToString(digest[:])
+	return hex.EncodeToString(digest[:])
 }
 
 // StoreConfigSession registers a bearer token without exposing the token in
@@ -186,7 +220,11 @@ func (s *Storage) StoreConfigSession(ctx context.Context, token string, ttl time
 	if ttl <= 0 {
 		return errors.New("configuration session TTL must be positive")
 	}
-	return s.Client.Set(ctx, configSessionKey(token), "active", ttl).Err()
+	now := time.Now()
+	if err := s.Client.ZRemRangeByScore(ctx, configSessionsKey, "-inf", strconv.FormatInt(now.Unix(), 10)).Err(); err != nil {
+		return err
+	}
+	return s.Client.ZAdd(ctx, configSessionsKey, redis.Z{Score: float64(now.Add(ttl).Unix()), Member: configSessionDigest(token)}).Err()
 }
 
 // LoginFailures returns the failed configuration logins recorded for a client.
@@ -240,13 +278,14 @@ func (s *Storage) ConfigSessionActive(ctx context.Context, token string) (bool, 
 	if token == "" {
 		return false, nil
 	}
-	if _, err := s.Client.Get(ctx, configSessionKey(token)).Result(); err != nil {
+	expiry, err := s.Client.ZScore(ctx, configSessionsKey, configSessionDigest(token)).Result()
+	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return false, nil
 		}
 		return false, err
 	}
-	return true, nil
+	return time.Now().Unix() < int64(expiry), nil
 }
 
 // DeleteConfigSession revokes a bearer token immediately.
@@ -254,7 +293,7 @@ func (s *Storage) DeleteConfigSession(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	return s.Client.Del(ctx, configSessionKey(token)).Err()
+	return s.Client.ZRem(ctx, configSessionsKey, configSessionDigest(token)).Err()
 }
 
 func (s *Storage) GetMonitoredItems(ctx context.Context) ([]string, error) {
@@ -374,6 +413,13 @@ func (s *Storage) AddMonitoredDNSHistory(ctx context.Context, item string, resul
 	return s.addDNSHistory(ctx, item, result, true)
 }
 
+// storedHistoryEntry marks the snapshots of the monitoring job. The marker stays
+// in Redis: visitors must not learn from it which targets are monitored.
+type storedHistoryEntry struct {
+	model.HistoryEntry
+	Scheduled bool `json:"scheduled,omitempty"`
+}
+
 func (s *Storage) addDNSHistory(ctx context.Context, item string, result interface{}, force bool) error {
 	// Normalize input data before saving to ensure consistent comparison
 	// Marshal and Unmarshal to ensure we have a generic interface{} structure to normalize
@@ -392,9 +438,12 @@ func (s *Storage) addDNSHistory(ctx context.Context, item string, result interfa
 	}
 	resStr := string(resBytes)
 
-	entry := model.HistoryEntry{
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-		Result:    resStr,
+	entry := storedHistoryEntry{
+		HistoryEntry: model.HistoryEntry{
+			Timestamp: time.Now().UTC().Format(time.RFC3339),
+			Result:    resStr,
+		},
+		Scheduled: force,
 	}
 	entryBytes, err := json.Marshal(entry)
 	if err != nil {
@@ -454,6 +503,9 @@ func (s *Storage) SetCache(ctx context.Context, key string, value interface{}, e
 	val, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode cache value: %w", err)
+	}
+	if len(val) > maxCacheValueBytes {
+		return errCacheValueTooLarge
 	}
 	utils.Log.Debug("redis cache set", utils.Field("key", key), utils.Field("exp", expiration.String()))
 	return s.Client.Set(ctx, key, val, expiration).Err()

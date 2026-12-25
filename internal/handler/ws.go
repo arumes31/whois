@@ -52,7 +52,6 @@ const portSnapshotInterval = 250 * time.Millisecond
 const (
 	maxWSMessageBytes   = 64 << 10
 	maxWSTargets        = 25
-	maxWSActiveQueries  = 4
 	maxWSQueuedQueries  = 25
 	maxCTResolveTargets = 100
 	wsWriteWait         = 10 * time.Second
@@ -108,10 +107,7 @@ func (h *Handler) HandleWS(c *echo.Context) error {
 		utils.Field("user_agent", c.Request().UserAgent()),
 	)
 
-	clientKey := utils.ClientKey(utils.ExtractIP(c, utils.ProxyConfig{
-		TrustProxy:    h.AppConfig.TrustProxy,
-		UseCloudflare: h.AppConfig.UseCloudflare,
-	}))
+	clientKey := h.clientKey(c)
 	if err := h.reserveWebSocket(clientKey); err != nil {
 		return err
 	}
@@ -133,17 +129,12 @@ func (h *Handler) HandleWS(c *echo.Context) error {
 	defer h.releaseWebSocket(clientKey, ws)
 	ws.SetReadLimit(maxWSMessageBytes)
 	writer := &wsWriter{conn: ws}
-	ctx, cancel := context.WithCancel(c.Request().Context())
+	ctx, cancel := context.WithCancel(withClient(c.Request().Context(), clientKey))
 	var queryWG sync.WaitGroup
 	defer func() {
 		cancel()
 		queryWG.Wait()
 	}()
-	activeLimit := maxWSActiveQueries
-	if globalLimit := cap(h.targetSem); globalLimit > 0 && globalLimit < activeLimit {
-		activeLimit = globalLimit
-	}
-	activeQueries := make(chan struct{}, activeLimit)
 	querySlots := make(chan struct{}, maxWSQueuedQueries)
 
 	// Heartbeat configuration
@@ -257,18 +248,11 @@ func (h *Handler) HandleWS(c *echo.Context) error {
 			go func(target string, queryConfig wsQueryConfig, requestID string) {
 				defer queryWG.Done()
 				defer func() { <-querySlots }()
-				select {
-				case <-ctx.Done():
+				release, ok := h.targetSem.acquire(ctx)
+				if !ok {
 					return
-				case activeQueries <- struct{}{}:
 				}
-				defer func() { <-activeQueries }()
-				select {
-				case <-ctx.Done():
-					return
-				case h.targetSem <- struct{}{}:
-				}
-				defer func() { <-h.targetSem }()
+				defer release()
 				h.streamQuery(ctx, writer, target, queryConfig, requestID)
 			}(target, input.Config, input.RequestID)
 		}
@@ -465,24 +449,15 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 			}
 		}
 	}
-	acquireService := func() bool {
-		select {
-		case <-ctx.Done():
-			return false
-		case h.serviceSem <- struct{}{}:
-			return true
-		}
-	}
-	releaseService := func() { <-h.serviceSem }
-
 	if cfg.Subdomains && !isIP {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Discovering subdomains for " + target)
 
 			err := h.DNS.DiscoverSubdomainsStream(ctx, target, nil, func(fqdn string, res map[string][]string) {
@@ -509,10 +484,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Starting traceroute to " + target)
 			var lines []string
 			err := service.Traceroute(ctx, target, func(line string) {
@@ -520,7 +496,7 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				send("route", lines)
 			})
 			if err != nil {
-				send("route", map[string]interface{}{"error": err.Error(), "lines": lines})
+				send("route", map[string]interface{}{"error": utils.PublicError(err), "lines": lines})
 			} else {
 				send("route", lines)
 			}
@@ -533,14 +509,15 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Starting recursive DNS trace for " + target)
 			res, err := h.DNS.Trace(ctx, target)
 			if err != nil {
-				send("trace", map[string]interface{}{"error": err.Error(), "lines": res})
+				send("trace", map[string]interface{}{"error": utils.PublicError(err), "lines": res})
 			} else {
 				send("trace", res)
 			}
@@ -553,10 +530,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Initiating ICMP ping to " + target)
 			var lines []string
 			err := service.Ping(ctx, target, 4, func(line string) {
@@ -564,7 +542,7 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				send("ping", lines)
 			})
 			if err != nil {
-				send("ping", map[string]interface{}{"error": err.Error(), "lines": lines})
+				send("ping", map[string]interface{}{"error": utils.PublicError(err), "lines": lines})
 			} else {
 				send("ping", lines)
 			}
@@ -577,10 +555,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Querying WHOIS records for " + target)
 			send("whois", service.Whois(ctx, target))
 			sendLog("WHOIS data retrieved for " + target)
@@ -592,10 +571,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Resolving DNS records for " + target)
 
 			dnsData := make(map[string]interface{})
@@ -658,10 +638,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Searching Certificate Transparency logs for " + target)
 			c, err := service.FetchCTSubdomains(ctx, target)
 			if err == nil {
@@ -689,10 +670,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Analyzing SSL/TLS configuration for " + endpointTarget)
 			res := service.GetSSLInfo(ctx, endpointTarget)
 			send("ssl", res)
@@ -708,10 +690,11 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Inspecting HTTP response from " + httpTarget)
 			res := service.GetHTTPInfo(ctx, httpTarget)
 			send("http", res)
@@ -727,15 +710,17 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			sendLog("Looking up local GeoIP location data for " + target)
 			g, err := service.GetGeoInfo(ctx, target)
 			if err != nil {
-				send("geo", map[string]string{"error": err.Error()})
-				sendLog("Geolocation lookup failed: " + err.Error())
+				message := utils.PublicError(err)
+				send("geo", map[string]string{"error": message})
+				sendLog("Geolocation lookup failed: " + message)
 			} else {
 				send("geo", g)
 				sendLog("Geolocation data updated for " + target)
@@ -755,23 +740,22 @@ func (h *Handler) streamQuery(ctx context.Context, writer *wsWriter, target stri
 				sendDone("portscan")
 				return
 			}
-			if !acquireService() {
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
 			}
-			defer releaseService()
+			defer release()
 			// Share the /scan pool so WebSocket scans cannot multiply the per-scan
 			// worker pool. Try it only after the service slot, and refuse instead of
 			// waiting, so no scan slot is ever held by a queued request.
-			select {
-			case h.scanSem <- struct{}{}:
-			default:
+			scanDone, ok := h.scanSem.tryAcquire(ctx)
+			if !ok {
 				send("portscan", map[string]string{"error": "Too many port scans running; try again shortly"})
 				sendLog("Port scan refused: scan pool busy")
 				sendDone("portscan")
 				return
 			}
-			var scanReleased sync.Once
-			releaseScan := func() { scanReleased.Do(func() { <-h.scanSem }) }
+			releaseScan := sync.OnceFunc(scanDone)
 			defer releaseScan()
 			sendLog("Starting port scan on " + target)
 

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -34,6 +35,7 @@ import (
 
 const (
 	maxBulkUploadBytes = 2 * 1024 * 1024
+	maxBulkSeparators  = 10_000
 	maxQueryTargets    = 25
 	sessionTTL         = 12 * time.Hour
 	// Failed configuration logins per client IP before further attempts are
@@ -90,9 +92,9 @@ type Handler struct {
 	DNS         *service.DNSService
 	AppConfig   *config.Config
 	Upgrader    websocket.Upgrader
-	targetSem   chan struct{}
-	serviceSem  chan struct{}
-	scanSem     chan struct{}
+	targetSem   *clientPool
+	serviceSem  *clientPool
+	scanSem     *clientPool
 	scanOptions service.ScanOptions
 	wsConnMu    sync.Mutex
 	wsConns     map[*websocket.Conn]struct{}
@@ -144,9 +146,9 @@ func NewHandler(storage *storage.Storage, cfg *config.Config) *Handler {
 		Storage:     storage,
 		DNS:         dnsService,
 		AppConfig:   cfg,
-		targetSem:   make(chan struct{}, targetConcurrency),
-		serviceSem:  make(chan struct{}, serviceConcurrency),
-		scanSem:     make(chan struct{}, max(1, serviceConcurrency/2)),
+		targetSem:   newClientPool(targetConcurrency),
+		serviceSem:  newClientPool(serviceConcurrency),
+		scanSem:     newClientPool(max(1, serviceConcurrency/2)),
 		scanOptions: service.ScanOptions{Concurrency: scanConcurrency, MaxPorts: maxScanPorts, ConnectTimeout: 2 * time.Second, BannerTimeout: time.Second},
 		wsConns:     make(map[*websocket.Conn]struct{}),
 		wsByIP:      make(map[string]int),
@@ -227,13 +229,27 @@ func websocketOriginAllowed(r *http.Request, cfg *config.Config) (allowed bool) 
 		return true
 	}
 
-	allowedDomain := strings.ToLower(strings.Trim(strings.TrimSpace(cfg.AllowedDomain), "."))
-	hostAllowed := origin.host == allowedDomain || strings.HasSuffix(origin.host, "."+allowedDomain)
-	if allowedDomain != "" && hostAllowed && origin.scheme == expected.scheme && origin.port == expected.port {
+	return inAllowedDomain(origin.host, cfg) && origin.scheme == expected.scheme && origin.port == expected.port
+}
+
+func inAllowedDomain(host string, cfg *config.Config) bool {
+	domain := strings.ToLower(strings.Trim(strings.TrimSpace(cfg.AllowedDomain), "."))
+	return domain != "" && (host == domain || strings.HasSuffix(host, "."+domain))
+}
+
+// RequestHostAllowed reports whether the Host header can belong to this
+// dashboard. Another site can point its own name at this server (DNS rebinding)
+// and would then pass every same-origin check. It cannot do that with an IP
+// address or a name without a dot, so those keep working for direct access.
+func RequestHostAllowed(r *http.Request, cfg *config.Config) bool {
+	if cfg.AllowedDomain == "" || r.Host == "" { // browsers always send a host
 		return true
 	}
-
-	return false
+	address, err := parseOrigin("http://" + r.Host)
+	if err != nil {
+		return false
+	}
+	return !strings.Contains(address.host, ".") || net.ParseIP(address.host) != nil || inAllowedDomain(address.host, cfg)
 }
 
 func expectedWebSocketOrigin(r *http.Request, cfg *config.Config) (originAddress, error) {
@@ -414,18 +430,18 @@ func (h *Handler) Index(c *echo.Context) error {
 		results := make(map[string]model.QueryResult)
 		var mu sync.Mutex
 		var wg sync.WaitGroup
+		ctx := withClient(c.Request().Context(), h.clientKey(c))
 
 		for _, item := range cleanedItems {
 			wg.Add(1)
 			go func(target string) {
 				defer wg.Done()
-				select {
-				case <-c.Request().Context().Done():
+				release, ok := h.targetSem.acquire(ctx)
+				if !ok {
 					return
-				case h.targetSem <- struct{}{}:
-					defer func() { <-h.targetSem }()
 				}
-				res := h.queryItem(c.Request().Context(), target, dnsEnabled, whoisEnabled, ctEnabled, sslEnabled, httpEnabled, geoEnabled)
+				defer release()
+				res := h.queryItem(ctx, target, dnsEnabled, whoisEnabled, ctEnabled, sslEnabled, httpEnabled, geoEnabled)
 				mu.Lock()
 				results[target] = res
 				mu.Unlock()
@@ -518,6 +534,16 @@ func (h *Handler) BulkUpload(c *echo.Context) error {
 		_ = src.Close()
 	}()
 
+	data, err := io.ReadAll(src)
+	if err != nil {
+		return err
+	}
+	// Every entry ends at a comma or a line break. Counting them first keeps the
+	// parsers below from expanding a file of separators into millions of strings.
+	if bytes.Count(data, []byte(","))+bytes.Count(data, []byte("\n")) > maxBulkSeparators {
+		return c.JSON(http.StatusRequestEntityTooLarge, map[string]string{"error": "Too many entries in the file (max 10000)"})
+	}
+
 	targets := make([]string, 0, maxQueryTargets)
 	seen := make(map[string]struct{}, maxQueryTargets)
 	addTarget := func(candidate string) bool {
@@ -538,8 +564,7 @@ func (h *Handler) BulkUpload(c *echo.Context) error {
 		return true
 	}
 	if strings.HasSuffix(ext, ".csv") {
-		r := csv.NewReader(src)
-		records, err := r.ReadAll()
+		records, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 		if err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid CSV format"})
 		}
@@ -551,11 +576,7 @@ func (h *Handler) BulkUpload(c *echo.Context) error {
 			}
 		}
 	} else {
-		buf := new(strings.Builder)
-		if _, err := io.Copy(buf, src); err != nil {
-			return err
-		}
-		lines := strings.Split(buf.String(), "\n")
+		lines := strings.Split(string(data), "\n")
 		for _, line := range lines {
 			parts := strings.Split(line, ",")
 			for _, part := range parts {
@@ -627,20 +648,25 @@ func spreadsheetSafe(value string) string {
 }
 
 func (h *Handler) queryItem(ctx context.Context, item string, dnsEnabled, whoisEnabled, ctEnabled, sslEnabled, httpEnabled, geoEnabled bool) model.QueryResult {
-	cacheKey := fmt.Sprintf("query:%s:%v:%v:%v:%v:%v:%v", item, dnsEnabled, whoisEnabled, ctEnabled, sslEnabled, httpEnabled, geoEnabled)
-
-	if cached, err := h.Storage.GetCache(ctx, cacheKey); err == nil {
-		var res model.QueryResult
-		if json.Unmarshal([]byte(cached), &res) == nil &&
-			(!dnsEnabled || service.DNSCacheTTL(res.DNSDetails, time.Now(), 10*time.Minute) > 0) {
-			return res
-		}
-	}
-
 	targetInfo := utils.NormalizeTarget(item)
 	if !targetInfo.Networkable || !utils.IsValidTarget(targetInfo.Normalized) {
 		return model.QueryResult{Target: targetInfo}
 	}
+	// Every spelling of a target shares one entry; the probes use no more of it.
+	identity := strings.TrimPrefix(targetInfo.Scheme+"://"+targetInfo.Normalized, "://")
+	cacheKey := fmt.Sprintf("query:%s:%v:%v:%v:%v:%v:%v", identity, dnsEnabled, whoisEnabled, ctEnabled, sslEnabled, httpEnabled, geoEnabled)
+
+	if cached, err := h.Storage.GetCache(ctx, cacheKey); err == nil {
+		var target model.TargetInfo
+		res := model.QueryResult{Target: &target} // the pointer keeps the type while decoding
+		if json.Unmarshal([]byte(cached), &res) == nil &&
+			(!dnsEnabled || service.DNSCacheTTL(res.DNSDetails, time.Now(), 10*time.Minute) > 0) {
+			target.Input = targetInfo.Input
+			res.Target = target
+			return res
+		}
+	}
+
 	targetInfo = utils.EnrichTarget(ctx, item)
 	res := model.QueryResult{Target: targetInfo}
 	isIP := targetInfo.Kind == model.TargetKindIPv4 || targetInfo.Kind == model.TargetKindIPv6
@@ -653,12 +679,11 @@ func (h *Handler) queryItem(ctx context.Context, item string, dnsEnabled, whoisE
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			select {
-			case <-ctx.Done():
+			release, ok := h.serviceSem.acquire(ctx)
+			if !ok {
 				return
-			case h.serviceSem <- struct{}{}:
-				defer func() { <-h.serviceSem }()
 			}
+			defer release()
 			fn()
 		}()
 	}
@@ -732,7 +757,7 @@ func (h *Handler) queryItem(ctx context.Context, item string, dnsEnabled, whoisE
 			if err == nil {
 				res.Geo = g
 			} else {
-				res.Geo = map[string]string{"error": err.Error()}
+				res.Geo = map[string]string{"error": utils.PublicError(err)}
 			}
 		})
 	}
@@ -784,13 +809,12 @@ func (h *Handler) Scan(c *echo.Context) error {
 	// worker pool. The slot is released before rendering, so a slow client
 	// reading the response cannot hold it.
 	ctx := c.Request().Context()
-	select {
-	case h.scanSem <- struct{}{}:
-	case <-ctx.Done():
+	release, ok := h.scanSem.acquire(withClient(ctx, h.clientKey(c)))
+	if !ok {
 		return ctx.Err()
 	}
 	res := func() service.ScanResult {
-		defer func() { <-h.scanSem }()
+		defer release()
 		return service.ScanPortsStreamWithOptions(ctx, info.Normalized, ports, h.scanOptions, nil)
 	}()
 

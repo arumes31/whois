@@ -322,12 +322,19 @@ func enrichTarget(ctx context.Context, input string, resolver targetResolver, re
 		addrs, err := resolver.LookupNetIP(ctx, "ip", info.Host)
 		info.ResolutionMS = time.Since(resolutionStart).Milliseconds()
 		if err != nil {
-			info.Warnings = append(info.Warnings, "DNS resolution failed: "+err.Error())
+			info.Warnings = append(info.Warnings, "DNS resolution failed: "+PublicError(err))
 			return info
 		}
 		info.IPs = make([]model.IPMetadata, 0, len(addrs))
 		for _, addr := range addrs {
-			info.IPs = append(info.IPs, classifyIP(addr))
+			// The system resolver also knows internal names, whose addresses are
+			// not for visitors. Lookups against a refused address fail anyway.
+			if meta := classifyIP(addr); addressAllowed(meta) {
+				info.IPs = append(info.IPs, meta)
+			}
+		}
+		if len(info.IPs) < len(addrs) {
+			info.Warnings = append(info.Warnings, "Addresses that server policy blocks are not shown")
 		}
 	}
 	reverseLimit := min(len(info.IPs), maxReverseDNSLookups)
