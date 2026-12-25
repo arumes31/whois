@@ -65,7 +65,7 @@ func TestIANASpecialPurposeClassification(t *testing.T) {
 		{"100::1", "reserved"},
 		{"100:0:0:1::1", "reserved"},
 		{"100:0:0:2::1", "global"},
-		// Teredo and 6to4 have conditional/N/A reachability, not False.
+		// Teredo has conditional/N/A reachability, not False.
 		{"2001::1", "global"},
 		{"2001:0:ffff::1", "global"},
 		{"2001:1::", "reserved"},
@@ -88,7 +88,19 @@ func TestIANASpecialPurposeClassification(t *testing.T) {
 		{"2001:1ff:ffff::1", "reserved"},
 		{"2001:200::1", "global"},
 		{"2001:db8::1", "documentation"},
-		{"2002::1", "global"},
+		// 6to4 inherits the classification of its embedded IPv4 address.
+		{"2002::1", "reserved"},
+		{"2002:808:808::1", "global"},
+		{"2002:a00:1::1", "private"},
+		{"2002:7f00:1::1", "loopback"},
+		{"2002:a9fe:a9fe::1", "link-local"},
+		// Non-public destinations that are missing from the IANA registries.
+		{"168.63.129.15", "global"},
+		{"168.63.129.16", "reserved"},
+		{"fec0::1", "reserved"},
+		// A zone must not bypass the prefix checks.
+		{"64:ff9b::a00:1%1", "private"},
+		{"100::1%1", "reserved"},
 		{"2620:4f:8000::1", "global"},
 		{"3fff::1", "documentation"},
 		{"3fff:fff:ffff::1", "documentation"},
@@ -142,6 +154,8 @@ func TestSpecialPurposeOutboundValidation(t *testing.T) {
 			{"64:ff9b:1::1", false}, {"2001:2::1", false}, {"5f00::1", false},
 			{"64:ff9b::c000:201", false}, {"64:ff9b::808:808", true},
 			{"64:ff9b::a00:1", override}, {"64:ff9b::7f00:1", override},
+			{"2002:a00:1::1", override}, {"2002:6440:1::1", false}, {"2002:808:808::1", true},
+			{"168.63.129.16", false}, {"fec0::1", false},
 			{"192.0.0.9", true}, {"192.0.0.10", true}, {"2001:1::1", true},
 			{"10.0.0.1", override}, {"127.0.0.1", override}, {"fe80::1", override},
 		} {
