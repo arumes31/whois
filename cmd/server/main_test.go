@@ -17,6 +17,9 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestNewServer(t *testing.T) {
@@ -27,7 +30,8 @@ func TestNewServer(t *testing.T) {
 	// Change to project root so templates can be found
 	t.Chdir("../..")
 
-	utils.InitLogger()
+	core, requestLogs := observer.New(zapcore.InfoLevel)
+	utils.Log = zap.New(core)
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		t.Fatalf("load config: %v", err)
@@ -75,6 +79,18 @@ func TestNewServer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", rec.Code)
 	}
+
+	t.Run("RequestLogOmitsQuery", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/livez?code=authorization-code&state=flow-state", nil)
+		e.ServeHTTP(httptest.NewRecorder(), req)
+		entries := requestLogs.FilterMessage("request").All()
+		if len(entries) == 0 {
+			t.Fatal("request was not logged")
+		}
+		if got := entries[len(entries)-1].ContextMap()["uri"]; got != "/livez" {
+			t.Fatalf("logged uri = %v, want the path without its query", got)
+		}
+	})
 
 	t.Run("MetricsRejectsSpoofedForwardedIP", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)

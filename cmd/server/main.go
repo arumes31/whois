@@ -158,10 +158,11 @@ func NewServer(cfg *config.Config) (*http.Server, func(context.Context) error) {
 
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		LogStatus: true,
-		LogURI:    true,
+		// Path only: the query can hold OIDC codes and looked-up targets.
+		LogURIPath: true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
 			utils.Log.Info("request",
-				utils.Field("uri", v.URI),
+				utils.Field("uri", v.URIPath),
 				utils.Field("status", v.Status),
 			)
 			return nil
