@@ -74,7 +74,7 @@ In `.env`, set `CONFIG_USER` (not `admin`), `CONFIG_PASS` (12+ characters), `SEC
 Open **http://localhost:14400**.
 
 > [!IMPORTANT]
-> Port scans, ping and traceroute are open to every visitor by default. Set `SCANS_REQUIRE_LOGIN=true` before you expose the dashboard beyond your own machine, and scan only targets you are authorized to test.
+> Port scans, ping and traceroute are open to every visitor by default. Set `SCANS_REQUIRE_LOGIN=true` and `ALLOWED_DOMAIN` before you expose the dashboard beyond your own machine, and scan only targets you are authorized to test.
 
 ## Installation
 
