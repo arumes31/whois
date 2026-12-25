@@ -64,7 +64,12 @@ func (s *DNSService) queryResolverDetailed(ctx context.Context, resolver, queryN
 		}
 		name := header.Name
 		if detail.Resolver == internalResolver {
-			name, value = utils.HideInternalAddresses(name), utils.HideInternalAddresses(value)
+			value = utils.HideInternalAddresses(value)
+			// The visitor knows the name that was asked for, and the DNSSEC check needs
+			// it unchanged. A reversed public address in it can look internal.
+			if !strings.EqualFold(name, queryName) {
+				name = utils.HideInternalAddresses(name)
+			}
 		}
 		record := model.DNSRecord{Name: name, Value: value, TTL: header.Ttl}
 		if header.Rrtype == qtype {

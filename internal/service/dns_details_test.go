@@ -350,4 +350,9 @@ func TestInternalResolverAnswersHideInternalAddresses(t *testing.T) {
 	if shown := fmt.Sprintf("%+v", detail); strings.Contains(shown, "10.0.0.5") {
 		t.Fatalf("a record name shows an internal address: %s", shown)
 	}
+	// 8.8.8.10 is public, but its reversed name contains 10.8.8.8.
+	detail, err = NewDNSService(resolver, "").LookupTypeDetailed(context.Background(), "10.8.8.8.in-addr.arpa", "CNAME", false)
+	if err != nil || len(detail.Records) != 1 || detail.Records[0].Name != "10.8.8.8.in-addr.arpa." {
+		t.Fatalf("the queried name was changed: %+v, err %v", detail, err)
+	}
 }
