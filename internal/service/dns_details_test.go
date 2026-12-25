@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -332,8 +333,10 @@ func TestInternalResolverAnswersHideInternalAddresses(t *testing.T) {
 	resolver := startMockDNSServer(t, dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
 		m := new(dns.Msg)
 		m.SetReply(r)
+		const owner = "node-10.0.0.5.example.test."
+		m.Answer = append(m.Answer, &dns.CNAME{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeCNAME, Class: dns.ClassINET, Ttl: 60}, Target: owner})
 		for _, address := range []string{"10.0.0.5", "8.8.8.8"} {
-			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(address)})
+			m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: owner, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(address)})
 		}
 		_ = w.WriteMsg(m)
 	}), "udp")
@@ -343,5 +346,13 @@ func TestInternalResolverAnswersHideInternalAddresses(t *testing.T) {
 	}
 	if got := strings.Join(dnsDetailValues(detail), ","); got != "internal address,8.8.8.8" {
 		t.Fatalf("records shown to visitors = %q", got)
+	}
+	if shown := fmt.Sprintf("%+v", detail); strings.Contains(shown, "10.0.0.5") {
+		t.Fatalf("a record name shows an internal address: %s", shown)
+	}
+	// 8.8.8.10 is public, but its reversed name contains 10.8.8.8.
+	detail, err = NewDNSService(resolver, "").LookupTypeDetailed(context.Background(), "10.8.8.8.in-addr.arpa", "CNAME", false)
+	if err != nil || len(detail.Records) != 1 || detail.Records[0].Name != "10.8.8.8.in-addr.arpa." {
+		t.Fatalf("the queried name was changed: %+v, err %v", detail, err)
 	}
 }

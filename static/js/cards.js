@@ -501,7 +501,7 @@ function handleAllDone(scan) {
     appendLog(target, scan.targetProfile.queryRestriction);
     announce(`Diagnostics blocked for ${target}: ${scan.targetProfile.queryRestriction}`);
   } else if (skipped > 0 && problems === 0) {
-    appendLog(target, `Diagnostics finished; ${skipped} module(s) skipped because they do not apply to this target.`);
+    appendLog(target, `Diagnostics finished; ${skipped} module(s) skipped.`);
     announce(`Diagnostics completed for ${target}; ${skipped} modules skipped.`);
   } else {
     appendLog(target, problems > 0 ? `Diagnostics finished with ${problems} finding(s).` : 'All diagnostics finished.');
