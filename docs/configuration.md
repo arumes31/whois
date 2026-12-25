@@ -59,7 +59,7 @@ Optional single sign-on for the administrator area, next to the password login. 
 | `ENTRA_REDIRECT_URL` | Must match the registration, e.g. `https://host/auth/entra/callback`; HTTPS in production | - |
 | `ENTRA_ADMIN_APP_ROLE` | App Role value required to sign in | `Whois.Admin` |
 | `ENTRA_SCOPES` | Requested scopes | `openid profile email` |
-| `ENTRA_AUTHORITY` | Sign-in endpoint, HTTPS only; change it for a national cloud. Compose does not forward it, so set it in an override file | `https://login.microsoftonline.com` |
+| `ENTRA_AUTHORITY` | Sign-in endpoint, HTTPS only; change it only for a national cloud, e.g. `https://login.microsoftonline.us` | `https://login.microsoftonline.com` |
 
 With Compose, set the `ENTRA_*` values in `.env` and mount the secret through a `docker-compose.override.yml` (picked up automatically by `docker compose up`; add `-f` for the GHCR file):
 
