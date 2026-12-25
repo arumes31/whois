@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a new check or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: The task you are trying to do and why the current version does not cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should it do?
+      description: whois uses no paid APIs and no external CDNs, so name a free data source if the check needs one.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

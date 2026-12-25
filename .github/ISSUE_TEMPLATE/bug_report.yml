@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Do not open an issue. [Report it privately](https://github.com/arumes31/whois/security/advisories/new) instead.
+        Remove passwords, tokens, `SECRET_KEY` and private hostnames from everything you paste here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+      placeholder: |
+        1. Enter `example.com` with the DNS module selected
+        2. Expected ...
+        3. Got ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Image tag (`docker inspect` shows the digest) or commit.
+      placeholder: sha-<commit>, latest, or a commit hash
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - docker-compose.ghcr.yml (published image)
+        - docker-compose.yml (local build)
+        - docker run
+        - Without Docker
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `docker compose logs web redis`, and browser console errors if the UI is affected.
+      render: shell
