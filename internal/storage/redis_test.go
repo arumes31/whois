@@ -934,3 +934,68 @@ func TestStorage_IncrWithExpirySetsTTL(t *testing.T) {
 		t.Fatalf("ttl = %v, want (0, 1m]", ttl)
 	}
 }
+
+func pushHistoryResults(t *testing.T, s *Storage, item string, results ...string) {
+	t.Helper()
+	for _, result := range results {
+		entry, err := json.Marshal(model.HistoryEntry{Timestamp: "t", Result: result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Client.LPush(context.Background(), dnsHistoryKeyPrefix+item, entry).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStorage_HistoryDiffIsLimitedBySize(t *testing.T) {
+	s := setupMiniredis(t)
+	records := func(network, count int) string {
+		values := make([]string, count)
+		for i := range values {
+			values[i] = fmt.Sprintf("10.%d.%d.%d", network, i/256, i%256)
+		}
+		result, err := json.Marshal(map[string][]string{"A": values})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(result)
+	}
+	for _, tt := range []struct{ name, previous, current, want string }{
+		{"large change", records(1, 600), records(2, 600), "Diff too large to display"},
+		{"large but unchanged", records(1, 600), records(1, 600), "No changes"},
+		{"normal change", records(1, 20), records(2, 20), `+    "10.2.0.0"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pushHistoryResults(t, s, tt.name, tt.previous, tt.current)
+			_, diffs, err := s.GetHistoryWithDiffs(context.Background(), tt.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(diffs) != 1 || !strings.Contains(diffs[0], tt.want) {
+				t.Fatalf("got %d diffs %.200q, want one containing %q", len(diffs), diffs, tt.want)
+			}
+		})
+	}
+}
+
+type cancelAfterLRange struct {
+	RedisClient
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterLRange) LRange(ctx context.Context, key string, start, stop int64) *redis.StringSliceCmd {
+	defer c.cancel()
+	return c.RedisClient.LRange(ctx, key, start, stop)
+}
+
+func TestStorage_HistoryDiffsStopWhenCanceled(t *testing.T) {
+	s := setupMiniredis(t)
+	pushHistoryResults(t, s, "canceled.example", `{"A":["192.0.2.1"]}`, `{"A":["192.0.2.2"]}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Client = cancelAfterLRange{s.Client, cancel}
+	if _, _, err := s.GetHistoryWithDiffs(ctx, "canceled.example"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error after the client went away = %v, want context.Canceled", err)
+	}
+}
