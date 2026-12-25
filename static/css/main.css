@@ -31,7 +31,6 @@
   --amber-15: rgba(255, 180, 84, 0.15);
   --red-15: rgba(255, 85, 102, 0.15);
   --font-mono: 'Cascadia Mono', 'SFMono-Regular', consolas, 'Liberation Mono', monospace;
-  --font-sans: var(--font-mono);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --glow: 0 0 8px rgba(36, 233, 143, 0.14);
   --glow-strong: 0 0 12px rgba(92, 255, 173, 0.2);
@@ -79,7 +78,6 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 p { margin: 0; }
 ul { margin: 0; padding: 0; list-style: none; }
 pre { margin: 0; font-family: var(--font-mono); }
-pre code { font-family: inherit; background: none; padding: 0; }
 
 kbd {
   font-family: var(--font-mono);
@@ -317,7 +315,6 @@ kbd {
 .telemetry > div + div { border-left: 1px solid var(--line); padding-left: 14px; }
 .telemetry__label { font-size: 9px; letter-spacing: 0.26em; color: var(--phos-50); }
 .telemetry__value { font-size: 15px; font-weight: 600; color: var(--phos); }
-.telemetry__value--hot { color: var(--phos-bright); text-shadow: var(--glow); }
 #connectionReadiness[data-state="connecting"], #connectionReadiness[data-state="offline"] { color: var(--amber); }
 
 /* form blocks */
