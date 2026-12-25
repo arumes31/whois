@@ -8,7 +8,7 @@ Issues and pull requests are welcome. Everyone taking part follows the [Code of 
 
    ```bash
    go test -race -count=1 ./...
-   go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run
+   go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
    npm ci --ignore-scripts && npm test
    ```
 
