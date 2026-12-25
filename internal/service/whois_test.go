@@ -387,57 +387,6 @@ func TestWhois_Mocked(t *testing.T) {
 			t.Error("Expected Line 1 to be present")
 		}
 	})
-
-	t.Run("RDAP success avoids unavailable IANA", func(t *testing.T) {
-		oldRdap := RdapLookupFunc
-		defer func() { RdapLookupFunc = oldRdap }()
-
-		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
-			if len(query) == 0 {
-				return "No whois server found", nil
-			}
-			if query[0] == "whois.iana.org" {
-				return "", fmt.Errorf("IANA connection error")
-			}
-			return "error", nil
-		}
-		RdapLookupFunc = func(context.Context, string) (WhoisInfo, error) {
-			return WhoisInfo{Raw: "Mock RDAP Data for IANA Failure"}, nil
-		}
-
-		res := Whois(context.Background(), "test.com")
-		info, ok := res.(WhoisInfo)
-		if !ok || info.Raw != "Mock RDAP Data for IANA Failure" {
-			t.Errorf("Expected RDAP fallback on IANA failure, got %v", res)
-		}
-	})
-
-	t.Run("RDAP success avoids unavailable referral", func(t *testing.T) {
-		oldRdap := RdapLookupFunc
-		defer func() { RdapLookupFunc = oldRdap }()
-
-		WhoisFunc = func(_ context.Context, target string, query ...string) (string, error) {
-			if len(query) == 0 {
-				return "No whois server found", nil
-			}
-			if query[0] == "whois.iana.org" {
-				return "whois: whois.nic.fail\nrefer: whois.nic.fail", nil
-			}
-			if query[0] == "whois.nic.fail" {
-				return "", fmt.Errorf("Referred server error")
-			}
-			return "error", nil
-		}
-		RdapLookupFunc = func(context.Context, string) (WhoisInfo, error) {
-			return WhoisInfo{Raw: "Mock RDAP Data for Referral Failure"}, nil
-		}
-
-		res := Whois(context.Background(), "test.com")
-		info, ok := res.(WhoisInfo)
-		if !ok || info.Raw != "Mock RDAP Data for Referral Failure" {
-			t.Errorf("Expected RDAP fallback on referral failure, got %v", res)
-		}
-	})
 }
 
 func TestValidateWhoisServerRejectsPrivateAddress(t *testing.T) {

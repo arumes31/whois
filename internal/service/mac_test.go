@@ -350,10 +350,6 @@ func TestMACUpdater_StopCancelsInFlightUpdate(t *testing.T) {
 	}
 }
 
-func TestLocalOUILookup(t *testing.T) {
-	// Wrapper for legacy if any, though subtests cover it.
-}
-
 type mockErrorTransport struct{}
 
 func (m *mockErrorTransport) RoundTrip(req *http.Request) (*http.Response, error) {

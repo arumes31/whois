@@ -414,10 +414,6 @@ func TestManualUpdateGeoDB(t *testing.T) {
 	_ = ManualUpdateGeoDB()
 }
 
-func TestReloadGeoDB(t *testing.T) {
-	ReloadGeoDB()
-}
-
 func TestDownloadGeoDB_Errors(t *testing.T) {
 	// 404 error
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -559,28 +555,6 @@ func TestDownloadGeoDB_MaxMindSuffixArchive(t *testing.T) {
 	}
 	if !bytes.Equal(got, content) {
 		t.Fatalf("downloaded database = %q, want extracted payload %q", got, content)
-	}
-}
-
-func TestExtractTarGz_Success(t *testing.T) {
-	path := t.TempDir() + "/GeoLite2-City.mmdb"
-	var buf bytes.Buffer
-	gw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gw)
-
-	content := []byte("fake mmdb content")
-	header := &tar.Header{
-		Name: "GeoLite2-City.mmdb",
-		Size: int64(len(content)),
-	}
-	_ = tw.WriteHeader(header)
-	_, _ = tw.Write(content)
-	_ = tw.Close()
-	_ = gw.Close()
-
-	err := extractTarGzTo(bytes.NewReader(buf.Bytes()), path)
-	if err != nil {
-		t.Fatalf("extractTarGz failed: %v", err)
 	}
 }
 

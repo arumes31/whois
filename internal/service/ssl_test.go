@@ -40,8 +40,11 @@ func TestGetSSLInfo_Local(t *testing.T) {
 	if info.Verified {
 		t.Error("Expected Verified=false for self-signed cert (fallback)")
 	}
-	if len(info.Chain) == 0 || info.FingerprintSHA256 == "" {
-		t.Fatalf("expected certificate chain and fingerprint: %#v", info)
+	if len(info.Chain) == 0 || info.FingerprintSHA256 == "" || info.PEM == "" {
+		t.Fatalf("certificate details are incomplete: %#v", info)
+	}
+	if !slices.Contains(info.IPSANs, "127.0.0.1") || !slices.Contains(info.Chain[0].IPAddresses, "127.0.0.1") {
+		t.Fatalf("IP SANs missing from local certificate: %#v", info)
 	}
 	if info.Score < 0 || info.Score > 100 || info.Grade == "" {
 		t.Fatalf("invalid TLS score: %d %q", info.Score, info.Grade)
@@ -76,22 +79,6 @@ func TestGetSSLInfo_HandshakeFail(t *testing.T) {
 	info := GetSSLInfo(context.Background(), host)
 	if info.Error == "" {
 		t.Error("Expected error for non-SSL server")
-	}
-}
-
-func TestGetSSLInfo_ReportsCertificate(t *testing.T) {
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	defer ts.Close()
-	u, _ := url.Parse(ts.URL)
-	info := GetSSLInfo(context.Background(), u.Host)
-	if info.Error != "" {
-		t.Fatalf("local TLS inspection failed: %v", info.Error)
-	}
-	if len(info.Chain) == 0 || info.FingerprintSHA256 == "" || info.PEM == "" {
-		t.Fatalf("certificate details are incomplete: %#v", info)
-	}
-	if !slices.Contains(info.IPSANs, "127.0.0.1") || !slices.Contains(info.Chain[0].IPAddresses, "127.0.0.1") {
-		t.Fatalf("IP SANs missing from local certificate: %#v", info)
 	}
 }
 

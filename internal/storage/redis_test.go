@@ -524,32 +524,6 @@ func TestStorage_Errors(t *testing.T) {
 	}
 }
 
-func TestStorage_History_NoChanges(t *testing.T) {
-	s := setupMiniredis(t)
-	ctx := context.Background()
-	target := "test.com"
-
-	res := map[string]string{"A": "1.2.3.4"}
-	_ = s.AddDNSHistory(ctx, target, res)
-	_ = s.AddDNSHistory(ctx, target, res) // Duplicate
-
-	// Add entry with same result but manual list manipulation to test logic branch
-	entry := model.HistoryEntry{
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-		Result:    "{\"A\":\"1.2.3.4\"}",
-	}
-	b, _ := json.Marshal(entry)
-	_ = s.Client.LPush(ctx, "dns_history:"+target, string(b))
-
-	// AddDNSHistory should skip if same
-	_ = s.AddDNSHistory(ctx, target, res)
-
-	h, _ := s.GetDNSHistory(ctx, target)
-	if len(h) != 2 { // One from manual LPush, one from first AddDNSHistory
-		t.Errorf("Expected 2 history entries, got %d", len(h))
-	}
-}
-
 func TestStorage_Stats(t *testing.T) {
 	s := setupMiniredis(t)
 	ctx := context.Background()

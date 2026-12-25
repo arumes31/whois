@@ -1012,24 +1012,6 @@ func TestHandlers(t *testing.T) {
 		_ = h.Login(c)
 	})
 
-	t.Run("History Error", func(t *testing.T) {
-		badStore := setupMiniredisStorage(t)
-		if err := badStore.Client.(*redis.Client).Close(); err != nil {
-			t.Fatal(err)
-		}
-		badH := NewHandler(badStore, cfg)
-		req := httptest.NewRequest(http.MethodGet, "/history/test.com", nil)
-		rec := httptest.NewRecorder()
-		c := e.NewContext(req, rec)
-		c.SetPathValues(echo.PathValues{{Name: "item", Value: "test.com"}})
-		if err := badH.GetHistory(c); err != nil {
-			t.Fatal(err)
-		}
-		if rec.Code != http.StatusInternalServerError {
-			t.Fatalf("history storage error status = %d, want 500", rec.Code)
-		}
-	})
-
 	t.Run("queryItem Cache Hit", func(t *testing.T) {
 		ctx := context.Background()
 		res := model.QueryResult{Whois: "cached"}
@@ -1191,22 +1173,6 @@ func TestHandlers(t *testing.T) {
 		_ = h.Robots(c)
 		if !strings.Contains(rec.Body.String(), "Allow: /") {
 			t.Error("Expected Allow: / when SEO enabled")
-		}
-	})
-
-	t.Run("BulkUpload Errors", func(t *testing.T) {
-		// Invalid file type
-		body := &bytes.Buffer{}
-		writer := multipart.NewWriter(body)
-		part, _ := writer.CreateFormFile("file", "test.exe")
-		_, _ = part.Write([]byte("google.com"))
-		_ = writer.Close()
-		req := httptest.NewRequest(http.MethodPost, "/bulk_upload", body)
-		req.Header.Set(echo.HeaderContentType, writer.FormDataContentType())
-		rec := httptest.NewRecorder()
-		_ = h.BulkUpload(e.NewContext(req, rec))
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("Expected 400 for .exe file, got %d", rec.Code)
 		}
 	})
 

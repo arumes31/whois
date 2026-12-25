@@ -149,35 +149,18 @@ func TestDNSService_DiscoverSubdomains(t *testing.T) {
 	addr := startMockDNSServer(t, handler, "udp")
 	s := NewDNSService(addr, "")
 	var found atomic.Int32
-	_ = s.DiscoverSubdomainsStream(context.Background(), "example.com", []string{"www"}, func(string, map[string][]string) { found.Add(1) })
-
-	if found.Load() == 0 {
-		t.Error("Expected to find www subdomain")
-	}
-}
-
-func TestDNSService_LookupStream(t *testing.T) {
-	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
-		m := new(dns.Msg)
-		m.SetReply(r)
-		_ = w.WriteMsg(m)
-	})
-	addr := startMockDNSServer(t, handler, "udp")
-	s := NewDNSService(addr, "")
-
-	count := 0
-	err := s.LookupStream(context.Background(), "google.com", false, func(rtype string, data interface{}) {
-		count++
+	err := s.DiscoverSubdomainsStream(context.Background(), "example.com", []string{"www", "missing"}, func(fqdn string, _ map[string][]string) {
+		found.Add(1)
+		if fqdn != "www.example.com" {
+			t.Errorf("unexpected subdomain %s", fqdn)
+		}
 	})
 	if err != nil {
-		t.Errorf("LookupStream failed: %v", err)
+		t.Errorf("DiscoverSubdomainsStream failed: %v", err)
 	}
-
-	// Test IP reverse
-	count = 0
-	_ = s.LookupStream(context.Background(), "8.8.8.8", true, func(rtype string, data interface{}) {
-		count++
-	})
+	if found.Load() != 1 {
+		t.Errorf("found %d subdomains, want only www", found.Load())
+	}
 }
 
 func TestDNSService_LookupStreamDoesNotDiscoverSubdomains(t *testing.T) {
@@ -285,26 +268,6 @@ func TestDNSService_LookupStreamPreservesPartialResults(t *testing.T) {
 	}
 }
 
-func TestDNSService_DiscoverSubdomainsStream(t *testing.T) {
-	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
-		m := new(dns.Msg)
-		m.SetReply(r)
-		_ = w.WriteMsg(m)
-	})
-	addr := startMockDNSServer(t, handler, "udp")
-	s := NewDNSService(addr, "")
-
-	custom := []string{"www"}
-	err := s.DiscoverSubdomainsStream(context.Background(), "google.com", custom, func(fqdn string, res map[string][]string) {
-		if !strings.HasPrefix(fqdn, "www.") {
-			t.Errorf("Expected www prefix, got %s", fqdn)
-		}
-	})
-	if err != nil {
-		t.Errorf("DiscoverSubdomainsStream failed: %v", err)
-	}
-}
-
 func TestDNSService_Query_Errors(t *testing.T) {
 	t.Parallel()
 	s := NewDNSService("1.2.3.4:53", "") // Non-existent resolver
@@ -371,65 +334,6 @@ func TestDNSServiceCancellationDoesNotPenalizeResolver(t *testing.T) {
 	if len(service.unhealthyUntil) != 0 {
 		t.Fatalf("caller cancellation degraded resolvers: %v", service.unhealthyUntil)
 	}
-}
-
-func TestDNSService_Trace_Success(t *testing.T) {
-	// Create a mock DNS server to simulate a referral
-	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
-		m := new(dns.Msg)
-		m.SetReply(r)
-
-		if r.Question[0].Name == "example.com." {
-			// Simulate a referral to ns1.example.com
-			ns := &dns.NS{
-				Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 3600},
-				Ns:  "ns1.example.com.",
-			}
-			m.Ns = append(m.Ns, ns)
-
-			// Add Glue record
-			extra := &dns.A{
-				Hdr: dns.RR_Header{Name: "ns1.example.com.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 3600},
-				A:   net.ParseIP("127.0.0.1"),
-			}
-			m.Extra = append(m.Extra, extra)
-		}
-
-		_ = w.WriteMsg(m)
-	})
-
-	addr := startMockDNSServer(t, handler, "udp")
-	oldRoots := RootServers
-	RootServers = []string{addr}
-	defer func() { RootServers = oldRoots }()
-
-	s := NewDNSService("", "")
-	_, _ = s.Trace(context.Background(), "example.com")
-}
-
-func TestDNSService_Trace_ReferralNoGlue(t *testing.T) {
-	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
-		m := new(dns.Msg)
-		m.SetReply(r)
-
-		if r.Question[0].Name == "example.com." {
-			// Simulate a referral to ns1.example.com but NO glue
-			ns := &dns.NS{
-				Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 3600},
-				Ns:  "ns1.example.com.",
-			}
-			m.Ns = append(m.Ns, ns)
-		}
-		_ = w.WriteMsg(m)
-	})
-
-	addr := startMockDNSServer(t, handler, "udp")
-	oldRoots := RootServers
-	RootServers = []string{addr}
-	defer func() { RootServers = oldRoots }()
-
-	svc := NewDNSService("", "")
-	_, _ = svc.Trace(context.Background(), "example.com")
 }
 
 func TestDNSService_Trace_ReferralNoGlue_Detailed(t *testing.T) {
@@ -655,10 +559,6 @@ func TestDNSService_Trace_NoNS(t *testing.T) {
 	if !found {
 		t.Error("Expected 'No NS records found' in trace results")
 	}
-}
-
-func TestDNSService_Trace_TooLong(t *testing.T) {
-	// Not easy to test without many referrals, but logic is simple
 }
 
 func TestDNSServiceStreamsPropagateCancellation(t *testing.T) {
