@@ -77,6 +77,7 @@ func TestPublicErrorHidesFlattenedHTTPTimeout(t *testing.T) {
 
 func TestHideInternalAddresses(t *testing.T) {
 	for text, want := range map[string]string{
+		"From fd00::: icmp_seq=1, gateway fe80::.":            "From internal address: icmp_seq=1, gateway internal address.",
 		" 1  192.168.1.1  0.4 ms":                             " 1  internal address  0.4 ms",
 		"From 10.0.0.1: icmp_seq=1 (New nexthop: 172.16.0.1)": "From internal address: icmp_seq=1 (New nexthop: internal address)",
 		"64 bytes from fe80::1%eth0: icmp_seq=1":              "64 bytes from internal address: icmp_seq=1",

@@ -382,19 +382,10 @@ func (c *failingMonitoredRedisClient) RPush(ctx context.Context, key string, val
 }
 
 func (c *failingMonitoredRedisClient) Eval(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
-	if c.operation != "add" {
+	if c.operation == "list" {
 		return c.RedisClient.Eval(ctx, script, keys, args...)
 	}
 	cmd := redis.NewCmd(ctx)
-	cmd.SetErr(c.err)
-	return cmd
-}
-
-func (c *failingMonitoredRedisClient) LRem(ctx context.Context, key string, count int64, value interface{}) *redis.IntCmd {
-	if c.operation != "remove" {
-		return c.RedisClient.LRem(ctx, key, count, value)
-	}
-	cmd := redis.NewIntCmd(ctx)
 	cmd.SetErr(c.err)
 	return cmd
 }
