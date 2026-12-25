@@ -87,8 +87,9 @@ var WhoisServerValidator = validateWhoisServer
 var RdapLookupFunc = rdapLookup
 
 const (
-	rdapTimeout          = 15 * time.Second
-	maxRDAPResponseBytes = 4 * 1024 * 1024
+	rdapTimeout           = 15 * time.Second
+	maxRDAPResponseBytes  = 4 * 1024 * 1024
+	maxWhoisResponseBytes = 1024 * 1024
 )
 
 type whoisResult struct {
@@ -197,8 +198,20 @@ func (d *whoisPinnedDialer) Dial(network, address string) (net.Conn, error) {
 		return nil, err
 	}
 	conn, _, err := d.dial(d.ctx, network, addresses, port, d.timeout)
-	return conn, err
+	if err != nil {
+		return nil, err
+	}
+	return whoisLimitedConn{Conn: conn, reader: io.LimitReader(conn, maxWhoisResponseBytes)}, nil
 }
+
+// whoisLimitedConn ends the stream after a fixed size, because the WHOIS
+// library reads every response until EOF.
+type whoisLimitedConn struct {
+	net.Conn
+	reader io.Reader
+}
+
+func (c whoisLimitedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 func Whois(ctx context.Context, target string) interface{} {
 	if !utils.IsValidTarget(target) {

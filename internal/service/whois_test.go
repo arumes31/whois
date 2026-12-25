@@ -530,6 +530,32 @@ func TestWhoisPinnedDialerPinsInitialAndReferralAddresses(t *testing.T) {
 	}
 }
 
+func TestWhoisPinnedDialerLimitsResponseSize(t *testing.T) {
+	client, server := net.Pipe()
+	go func() {
+		defer func() { _ = server.Close() }()
+		_, _ = server.Write(make([]byte, maxWhoisResponseBytes+4096))
+	}()
+	pinned := &whoisPinnedDialer{
+		ctx: context.Background(), timeout: time.Second,
+		resolve: func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}}, nil
+		},
+		dial: func(context.Context, string, []net.IPAddr, string, time.Duration) (net.Conn, string, error) {
+			return client, "192.0.2.10", nil
+		},
+	}
+	conn, err := pinned.Dial("tcp", "registry.example:43")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	response, err := io.ReadAll(conn)
+	if err != nil || len(response) != maxWhoisResponseBytes {
+		t.Fatalf("read %d bytes, err %v; want %d bytes", len(response), err, maxWhoisResponseBytes)
+	}
+}
+
 func TestRDAPRequestUsesCallerContextAndTargetKind(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
