@@ -153,8 +153,9 @@ func addressAt(text string, i int, separated bool) (netip.Addr, int) {
 	afterDigit := !separated && i > 0 && isDigit(text[i-1])
 	afterHex := !separated && i > 0 && isHexByte(text[i-1])
 
-	// An address has at most eight colons, then at most three full stops. Looking
-	// no further keeps the time linear for long texts from a DNS server.
+	// An address has at most eight colons, then at most three full stops with only
+	// digits between them. Looking no further limits the time for long texts from a
+	// DNS server.
 	limit, colons, dots := i, 0, 0
 	for ; limit < len(text) && limit-i < 45; limit++ {
 		if text[limit] == ':' {
@@ -164,7 +165,7 @@ func addressAt(text string, i int, separated bool) (netip.Addr, int) {
 		} else if !isHexByte(text[limit]) {
 			break
 		}
-		if colons > 8 || dots > 3 || dots > 0 && text[limit] == ':' {
+		if colons > 8 || dots > 3 || dots > 0 && text[limit] != '.' && !isDigit(text[limit]) {
 			break
 		}
 	}
@@ -173,7 +174,7 @@ func addressAt(text string, i int, separated bool) (netip.Addr, int) {
 	}
 	for end := limit; end > i+1; end-- {
 		// Only an address that ends in an IPv4 address can have a letter after it.
-		if end < len(text) && (isDigit(text[end]) || dots < 3 && isHexByte(text[end])) {
+		if end < len(text) && (isDigit(text[end]) || (dots < 3 || end < limit) && isHexByte(text[end])) {
 			continue
 		}
 		if addr, err := netip.ParseAddr(text[i:end]); err == nil && (addr.Is4() || !afterHex) {
