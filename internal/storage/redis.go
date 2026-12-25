@@ -27,7 +27,6 @@ import (
 type RedisClient interface {
 	LRange(ctx context.Context, key string, start, stop int64) *redis.StringSliceCmd
 	RPush(ctx context.Context, key string, values ...interface{}) *redis.IntCmd
-	LRem(ctx context.Context, key string, count int64, value interface{}) *redis.IntCmd
 	LIndex(ctx context.Context, key string, index int64) *redis.StringCmd
 	LPush(ctx context.Context, key string, values ...interface{}) *redis.IntCmd
 	LTrim(ctx context.Context, key string, start, stop int64) *redis.StatusCmd
@@ -372,13 +371,16 @@ func (s *Storage) AddMonitoredItemIfAbsent(ctx context.Context, item string) (bo
 	return result == 1, nil
 }
 
+// removeMonitoredItemScript also gives the history its TTL back, which it did not
+// have while the target was monitored.
+const removeMonitoredItemScript = `
+redis.call("LREM", KEYS[1], 0, ARGV[1])
+return redis.call("EXPIRE", KEYS[2], ARGV[2])
+`
+
 func (s *Storage) RemoveMonitoredItem(ctx context.Context, item string) error {
 	utils.Log.Info("redis lrem", utils.Field("key", "monitored_items"), utils.Field("item", item))
-	if err := s.Client.LRem(ctx, "monitored_items", 0, item).Err(); err != nil {
-		return err
-	}
-	// Its history was kept without a TTL while it was monitored.
-	return s.Client.Expire(ctx, dnsHistoryKeyPrefix+item, s.dnsHistoryTTL()).Err()
+	return s.Client.Eval(ctx, removeMonitoredItemScript, []string{"monitored_items", dnsHistoryKeyPrefix + item}, item, int64(s.dnsHistoryTTL()/time.Second)).Err()
 }
 
 func (s *Storage) GetDNSHistory(ctx context.Context, item string) ([]model.HistoryEntry, error) {

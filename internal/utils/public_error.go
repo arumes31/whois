@@ -100,7 +100,8 @@ func HideInternalAddresses(text string) string {
 	return addressPattern.ReplaceAllStringFunc(text, func(token string) string {
 		address, _, _ := strings.Cut(token, "%")
 		// Tools and records put punctuation next to addresses: "10.0.0.1:", "ip4:10.0.0.1".
-		for _, candidate := range []string{address, strings.TrimRight(address, ":.")} {
+		// Only one character is removed, because an address can end in "::".
+		for _, candidate := range []string{address, strings.TrimSuffix(address, ":"), strings.TrimSuffix(address, ".")} {
 			if addr, err := netip.ParseAddr(candidate); err == nil {
 				if isInternalAddress(addr) {
 					return "internal address" + address[len(candidate):]
