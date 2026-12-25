@@ -500,8 +500,8 @@ func TestWhoisPinnedDialerLimitsResponseSize(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	response, err := io.ReadAll(conn)
-	if err != nil || len(response) != maxWhoisResponseBytes {
-		t.Fatalf("read %d bytes, err %v; want %d bytes", len(response), err, maxWhoisResponseBytes)
+	if !errors.Is(err, errWhoisReplyTooLarge) || len(response) != maxWhoisResponseBytes {
+		t.Fatalf("read %d bytes, err %v; want %d bytes, err %v", len(response), err, maxWhoisResponseBytes, errWhoisReplyTooLarge)
 	}
 }
 

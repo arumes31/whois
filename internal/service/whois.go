@@ -70,6 +70,7 @@ type RegistrationContact struct {
 var (
 	errRegistrationNotFound = errors.New("registration record not found")
 	errWhoisReplyMalformed  = errors.New("the WHOIS server sent a malformed reply")
+	errWhoisReplyTooLarge   = errors.New("the WHOIS reply is too large")
 )
 
 // WhoisFunc performs WHOIS lookups. The context-aware signature ensures that
@@ -212,17 +213,24 @@ func (d *whoisPinnedDialer) Dial(network, address string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return whoisLimitedConn{Conn: conn, reader: io.LimitReader(conn, maxWhoisResponseBytes)}, nil
+	return &whoisLimitedConn{Conn: conn, remaining: maxWhoisResponseBytes}, nil
 }
 
-// whoisLimitedConn ends the stream after a fixed size, because the WHOIS
-// library reads every response until EOF.
+// whoisLimitedConn fails after a fixed size, because the WHOIS library reads
+// every response until EOF. An error keeps a cut reply from passing as complete.
 type whoisLimitedConn struct {
 	net.Conn
-	reader io.Reader
+	remaining int
 }
 
-func (c whoisLimitedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
+func (c *whoisLimitedConn) Read(p []byte) (int, error) {
+	if c.remaining == 0 {
+		return 0, errWhoisReplyTooLarge
+	}
+	n, err := c.Conn.Read(p[:min(len(p), c.remaining)])
+	c.remaining -= n
+	return n, err
+}
 
 func Whois(ctx context.Context, target string) interface{} {
 	if !utils.IsValidTarget(target) {
